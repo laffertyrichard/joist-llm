@@ -4,6 +4,8 @@ from joist_llm.schemas import (
     CompletionResult,
     ParseRequest,
     ParseResponse,
+    QueryRequest,
+    QueryResponse,
     TransformRequest,
     TransformResponse,
 )
@@ -46,3 +48,17 @@ def test_parse_response_with_parsed_data():
         model="qwen2.5:32b",
     )
     assert resp.parsed["vendor"] == "ABC Supply"
+
+
+def test_query_request_defaults():
+    req = QueryRequest(question="Estimate framing for 2400 sqft")
+    assert req.context == {}
+
+
+def test_query_response_round_trip():
+    resp = QueryResponse(
+        answer={"cost": 28000},
+        raw_response="...",
+        model="qwen2.5:7b",
+    )
+    assert resp.answer["cost"] == 28000
