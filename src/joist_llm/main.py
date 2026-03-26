@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+from functools import lru_cache
+
+from fastapi import FastAPI
+
+from joist_llm.config import Settings
+from joist_llm.endpoints.parse import handle_parse
+from joist_llm.providers.base import LLMProvider
+from joist_llm.routing import ModelRouter, build_provider
+from joist_llm.schemas import ParseRequest, ParseResponse
+
+app = FastAPI(title="Joist LLM Service", version="0.1.0")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+@lru_cache
+def get_provider() -> LLMProvider:
+    return build_provider(get_settings())
+
+
+@lru_cache
+def get_router() -> ModelRouter:
+    return ModelRouter(get_settings())
+
+
+@app.post("/parse", response_model=ParseResponse)
+async def parse_document(request: ParseRequest) -> ParseResponse:
+    return await handle_parse(request, get_provider(), get_router())
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok"}
