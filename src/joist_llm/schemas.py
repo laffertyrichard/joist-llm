@@ -1,0 +1,57 @@
+from __future__ import annotations
+
+from typing import Any, Literal
+
+from pydantic import BaseModel
+
+
+class ChatMessage(BaseModel):
+    role: Literal["system", "user", "assistant"]
+    content: str
+
+
+class ChatRequest(BaseModel):
+    messages: list[ChatMessage]
+    model: str | None = None
+    temperature: float = 0.7
+    stream: bool = False
+
+
+class CompletionResult(BaseModel):
+    content: str
+    model: str
+    usage: dict[str, int] = {}
+
+
+class ParseRequest(BaseModel):
+    text: str | None = None
+    file_path: str | None = None
+    output_schema: dict[str, Any] = {}
+
+
+class ParseResponse(BaseModel):
+    parsed: dict[str, Any]
+    raw_response: str
+    model: str
+
+
+class TransformRequest(BaseModel):
+    text: str
+    target_schema: dict[str, Any]
+
+
+class TransformResponse(BaseModel):
+    transformed: dict[str, Any]
+    raw_response: str
+    model: str
+
+
+class QueryRequest(BaseModel):
+    question: str
+    context: dict[str, Any] = {}
+
+
+class QueryResponse(BaseModel):
+    answer: dict[str, Any]
+    raw_response: str
+    model: str
