@@ -9,6 +9,7 @@ from joist_llm.config import Settings
 from joist_llm.endpoints.chat import handle_chat
 from joist_llm.endpoints.parse import handle_parse
 from joist_llm.endpoints.query import handle_query
+from joist_llm.endpoints.transform import handle_transform
 from joist_llm.providers.base import LLMProvider
 from joist_llm.routing import ModelRouter, build_provider
 from joist_llm.schemas import (
@@ -18,6 +19,8 @@ from joist_llm.schemas import (
     ParseResponse,
     QueryRequest,
     QueryResponse,
+    TransformRequest,
+    TransformResponse,
 )
 
 app = FastAPI(title="Joist LLM Service", version="0.1.0")
@@ -51,6 +54,11 @@ async def query(request: QueryRequest) -> QueryResponse:
 @app.post("/chat", response_model=None)
 async def chat(request: ChatRequest) -> CompletionResult | StreamingResponse:
     return await handle_chat(request, get_provider(), get_router())
+
+
+@app.post("/transform", response_model=TransformResponse)
+async def transform(request: TransformRequest) -> TransformResponse:
+    return await handle_transform(request, get_provider(), get_router())
 
 
 @app.get("/health")

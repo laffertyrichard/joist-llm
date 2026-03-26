@@ -63,3 +63,32 @@ async def test_chat_non_streaming(client):
     data = resp.json()
     assert "content" in data
     assert "model" in data
+
+
+async def test_transform_converts_text_to_json(client):
+    resp = await client.post(
+        "/transform",
+        json={
+            "text": "2x4 studs, 100 pieces at $5.00 each. 1/2 inch plywood, 30 sheets at $45.00.",
+            "target_schema": {
+                "type": "object",
+                "properties": {
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "name": {"type": "string"},
+                                "quantity": {"type": "number"},
+                                "unit_price": {"type": "number"},
+                            },
+                        },
+                    }
+                },
+            },
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "transformed" in data
+    assert isinstance(data["transformed"], dict)
