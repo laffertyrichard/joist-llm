@@ -4,6 +4,7 @@ import json
 
 from fastapi import HTTPException
 
+from joist_llm.endpoints import parse_json_response
 from joist_llm.prompts import render_prompt
 from joist_llm.providers.base import LLMProvider
 from joist_llm.routing import ModelRouter
@@ -27,10 +28,7 @@ async def handle_transform(
     )
 
     try:
-        cleaned = result.content.strip()
-        if cleaned.startswith("```"):
-            cleaned = cleaned.split("\n", 1)[1].rsplit("```", 1)[0].strip()
-        transformed = json.loads(cleaned)
+        transformed = parse_json_response(result.content)
     except json.JSONDecodeError as e:
         raise HTTPException(status_code=422, detail=f"Model returned invalid JSON: {e}")
 
