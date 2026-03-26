@@ -1,0 +1,13 @@
+services:
+  joist-llm:
+    build: .
+    ports:
+      - "8100:8100"
+    environment:
+      - JOIST_LLM_PROVIDER=ollama
+      - JOIST_LLM_OLLAMA_BASE_URL=http://host.docker.internal:11434/v1
+      - JOIST_LLM_LARGE_MODEL=qwen2.5:32b
+      - JOIST_LLM_SMALL_MODEL=qwen2.5:7b
+      - JOIST_LLM_VISION_MODEL=llava:13b
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
