@@ -35,3 +35,31 @@ async def test_query_returns_estimate(client):
     assert "answer" in data
     assert isinstance(data["answer"], dict)
     assert "model" in data
+
+
+async def test_chat_returns_sse_stream(client):
+    resp = await client.post(
+        "/chat",
+        json={
+            "messages": [{"role": "user", "content": "Say hello in one word"}],
+            "stream": True,
+        },
+    )
+    assert resp.status_code == 200
+    assert "text/event-stream" in resp.headers["content-type"]
+    body = resp.text
+    assert "data:" in body
+
+
+async def test_chat_non_streaming(client):
+    resp = await client.post(
+        "/chat",
+        json={
+            "messages": [{"role": "user", "content": "Say hello in one word"}],
+            "stream": False,
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "content" in data
+    assert "model" in data
