@@ -6,9 +6,10 @@ from fastapi import FastAPI
 
 from joist_llm.config import Settings
 from joist_llm.endpoints.parse import handle_parse
+from joist_llm.endpoints.query import handle_query
 from joist_llm.providers.base import LLMProvider
 from joist_llm.routing import ModelRouter, build_provider
-from joist_llm.schemas import ParseRequest, ParseResponse
+from joist_llm.schemas import ParseRequest, ParseResponse, QueryRequest, QueryResponse
 
 app = FastAPI(title="Joist LLM Service", version="0.1.0")
 
@@ -31,6 +32,11 @@ def get_router() -> ModelRouter:
 @app.post("/parse", response_model=ParseResponse)
 async def parse_document(request: ParseRequest) -> ParseResponse:
     return await handle_parse(request, get_provider(), get_router())
+
+
+@app.post("/query", response_model=QueryResponse)
+async def query(request: QueryRequest) -> QueryResponse:
+    return await handle_query(request, get_provider(), get_router())
 
 
 @app.get("/health")

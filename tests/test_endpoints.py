@@ -23,3 +23,15 @@ async def test_parse_returns_structured_json(client):
     assert "parsed" in data
     assert "model" in data
     assert isinstance(data["parsed"], dict)
+
+
+async def test_query_returns_estimate(client):
+    resp = await client.post(
+        "/query",
+        json={"question": "What does it cost to frame a 1200 sq ft garage in Denver?"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "answer" in data
+    assert isinstance(data["answer"], dict)
+    assert "model" in data
