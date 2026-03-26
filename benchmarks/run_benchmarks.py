@@ -1,0 +1,289 @@
+"""Benchmark runner for local LLM model evaluation.
+
+Usage:
+    python benchmarks/run_benchmarks.py                    # Run all models, all prompts
+    python benchmarks/run_benchmarks.py --model qwen2.5:7b # Single model
+    python benchmarks/run_benchmarks.py --prompt cost_estimate  # Single prompt
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import time
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+from openai import OpenAI
+
+OLLAMA_BASE_URL = "http://localhost:11434/v1"
+PROMPTS_DIR = Path(__file__).parent / "prompts"
+RESULTS_DIR = Path(__file__).parent / "results"
+
+LARGE_MODELS = [
+    "qwen2.5:32b",
+    "mistral-small:24b",
+    "deepseek-r1:32b",
+]
+
+SMALL_MODELS = [
+    "qwen2.5:7b",
+    "llama3.1:8b",
+    "phi4:14b",
+    "gemma3:12b",
+    "deepseek-r1:7b",
+    "gemma3:4b",
+]
+
+VISION_MODELS = [
+    "llava:13b",
+    "qwen2.5vl:7b",
+    "gemma3:12b",
+    "gemma3:4b",
+]
+
+ALL_MODELS = list(dict.fromkeys(LARGE_MODELS + SMALL_MODELS + VISION_MODELS))
+
+
+@dataclass
+class BenchmarkResult:
+    model: str
+    prompt_name: str
+    time_to_first_token_ms: float
+    total_time_ms: float
+    total_tokens: int
+    tokens_per_sec: float
+    response: str
+    quality_notes: str = ""
+    error: str = ""
+
+
+@dataclass
+class BenchmarkRun:
+    timestamp: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    results: list[dict] = field(default_factory=list)
+
+
+def get_available_models(client: OpenAI) -> list[str]:
+    """Return model names currently available in Ollama."""
+    models = client.models.list()
+    return [m.id for m in models.data]
+
+
+def load_prompt(name: str) -> str:
+    """Load a prompt file by name (without extension)."""
+    txt_path = PROMPTS_DIR / f"{name}.txt"
+    if txt_path.exists():
+        return txt_path.read_text().strip()
+    json_path = PROMPTS_DIR / f"{name}.json"
+    if json_path.exists():
+        return json_path.read_text().strip()
+    raise FileNotFoundError(f"No prompt file found for: {name}")
+
+
+def run_single_benchmark(
+    client: OpenAI,
+    model: str,
+    prompt_name: str,
+    prompt_text: str,
+) -> BenchmarkResult:
+    """Run a single model+prompt benchmark with streaming to measure TTFT."""
+    first_token_time = None
+    tokens = []
+    start = time.perf_counter()
+
+    try:
+        stream = client.chat.completions.create(
+            model=model,
+            messages=[{"role": "user", "content": prompt_text}],
+            stream=True,
+            temperature=0.1,
+        )
+
+        for chunk in stream:
+            if chunk.choices and chunk.choices[0].delta.content:
+                if first_token_time is None:
+                    first_token_time = time.perf_counter()
+                tokens.append(chunk.choices[0].delta.content)
+
+        end = time.perf_counter()
+        total_time_ms = (end - start) * 1000
+        ttft_ms = (first_token_time - start) * 1000 if first_token_time else total_time_ms
+        response_text = "".join(tokens)
+        total_tokens = len(tokens)
+        tps = total_tokens / (end - (first_token_time or start)) if first_token_time else 0
+
+        return BenchmarkResult(
+            model=model,
+            prompt_name=prompt_name,
+            time_to_first_token_ms=round(ttft_ms, 1),
+            total_time_ms=round(total_time_ms, 1),
+            total_tokens=total_tokens,
+            tokens_per_sec=round(tps, 1),
+            response=response_text,
+        )
+
+    except Exception as e:
+        end = time.perf_counter()
+        return BenchmarkResult(
+            model=model,
+            prompt_name=prompt_name,
+            time_to_first_token_ms=0,
+            total_time_ms=round((end - start) * 1000, 1),
+            total_tokens=0,
+            tokens_per_sec=0,
+            response="",
+            error=str(e),
+        )
+
+
+def run_chat_benchmark(
+    client: OpenAI,
+    model: str,
+) -> BenchmarkResult:
+    """Run the multi-turn chat benchmark."""
+    chat_data = json.loads(load_prompt("chat_multiturn"))
+    messages = [{"role": "system", "content": chat_data["system"]}]
+    all_responses = []
+    total_start = time.perf_counter()
+    first_token_time = None
+
+    for turn in chat_data["turns"]:
+        messages.append({"role": "user", "content": turn["user"]})
+        tokens = []
+        turn_start = time.perf_counter()
+
+        stream = client.chat.completions.create(
+            model=model,
+            messages=messages,
+            stream=True,
+            temperature=0.3,
+        )
+
+        for chunk in stream:
+            if chunk.choices and chunk.choices[0].delta.content:
+                if first_token_time is None:
+                    first_token_time = time.perf_counter()
+                tokens.append(chunk.choices[0].delta.content)
+
+        response_text = "".join(tokens)
+        messages.append({"role": "assistant", "content": response_text})
+        all_responses.append(
+            f"[Turn {len(all_responses) + 1}] {response_text[:200]}..."
+            if len(response_text) > 200
+            else f"[Turn {len(all_responses) + 1}] {response_text}"
+        )
+
+    total_end = time.perf_counter()
+    total_ms = (total_end - total_start) * 1000
+    ttft_ms = (first_token_time - total_start) * 1000 if first_token_time else total_ms
+
+    return BenchmarkResult(
+        model=model,
+        prompt_name="chat_multiturn",
+        time_to_first_token_ms=round(ttft_ms, 1),
+        total_time_ms=round(total_ms, 1),
+        total_tokens=sum(len(r) for r in all_responses),
+        tokens_per_sec=0,  # not meaningful for multi-turn
+        response="\n\n".join(all_responses),
+    )
+
+
+def run_benchmarks(
+    models: list[str] | None = None,
+    prompt_filter: str | None = None,
+) -> BenchmarkRun:
+    """Run benchmarks across models and prompts."""
+    client = OpenAI(base_url=OLLAMA_BASE_URL, api_key="ollama")
+    available = get_available_models(client)
+
+    target_models = models or ALL_MODELS
+    target_models = [m for m in target_models if m in available]
+
+    if not target_models:
+        print(f"No target models available. Available: {available}")
+        return BenchmarkRun()
+
+    print(f"Models to benchmark: {target_models}")
+
+    text_prompts = ["material_list", "invoice_extract", "cost_estimate", "supplier_quote"]
+    if prompt_filter:
+        text_prompts = [p for p in text_prompts if prompt_filter in p]
+
+    run = BenchmarkRun()
+
+    for model in target_models:
+        print(f"\n{'=' * 60}")
+        print(f"Model: {model}")
+        print(f"{'=' * 60}")
+
+        for prompt_name in text_prompts:
+            print(f"  Prompt: {prompt_name}...", end=" ", flush=True)
+            prompt_text = load_prompt(prompt_name)
+            result = run_single_benchmark(client, model, prompt_name, prompt_text)
+            run.results.append(asdict(result))
+
+            if result.error:
+                print(f"ERROR: {result.error}")
+            else:
+                print(
+                    f"TTFT: {result.time_to_first_token_ms}ms, "
+                    f"Total: {result.total_time_ms}ms, "
+                    f"Tokens/s: {result.tokens_per_sec}"
+                )
+
+        if not prompt_filter or "chat" in prompt_filter:
+            print(f"  Prompt: chat_multiturn...", end=" ", flush=True)
+            result = run_chat_benchmark(client, model)
+            run.results.append(asdict(result))
+            print(f"Total: {result.total_time_ms}ms (3 turns)")
+
+    return run
+
+
+def save_results(run: BenchmarkRun) -> Path:
+    """Save benchmark results to JSON."""
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    path = RESULTS_DIR / f"benchmark-{ts}.json"
+    path.write_text(json.dumps(asdict(run), indent=2))
+    return path
+
+
+def print_summary(run: BenchmarkRun) -> None:
+    """Print a summary comparison table."""
+    print(f"\n{'=' * 80}")
+    print("SUMMARY")
+    print(f"{'=' * 80}")
+    print(f"{'Model':<25} {'Prompt':<20} {'TTFT(ms)':>10} {'Total(ms)':>10} {'Tok/s':>8}")
+    print("-" * 80)
+    for r in run.results:
+        if not r["error"]:
+            print(
+                f"{r['model']:<25} {r['prompt_name']:<20} "
+                f"{r['time_to_first_token_ms']:>10.1f} "
+                f"{r['total_time_ms']:>10.1f} "
+                f"{r['tokens_per_sec']:>8.1f}"
+            )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Benchmark local LLMs for Joist")
+    parser.add_argument("--model", help="Benchmark a single model")
+    parser.add_argument("--prompt", help="Filter to prompts containing this string")
+    args = parser.parse_args()
+
+    models = [args.model] if args.model else None
+    run = run_benchmarks(models=models, prompt_filter=args.prompt)
+
+    if run.results:
+        path = save_results(run)
+        print_summary(run)
+        print(f"\nResults saved to: {path}")
+    else:
+        print("No results generated.")
+
+
+if __name__ == "__main__":
+    main()
