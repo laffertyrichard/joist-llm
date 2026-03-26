@@ -1,0 +1,12 @@
+Parse the following material list into JSON. Return an array of objects, each with: "item" (string), "quantity" (number), "unit" (string), "unit_price" (number or null if not listed).
+
+Material List:
+- 2x4x8 SPF studs, 240 pcs @ $4.87 each
+- 1/2" OSB sheathing 4x8, 45 sheets @ $32.50/sheet
+- 30lb felt paper, 6 rolls
+- 16d common nails, 50 lbs @ $1.20/lb
+- Simpson Strong-Tie H2.5A hurricane clips, 120 pcs @ $1.85
+- R-19 fiberglass batt insulation, 15 bags @ $42.00/bag
+- 1/2" drywall 4x8, 60 sheets @ $12.75/sheet
+
+Return ONLY valid JSON, no other text.

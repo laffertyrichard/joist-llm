@@ -1,0 +1,17 @@
+{
+  "system": "You are a helpful construction cost estimation assistant. You help contractors and builders understand project costs. Be concise and specific. When you don't have enough information, ask clarifying questions.",
+  "turns": [
+    {
+      "user": "I need to estimate the cost for a bathroom remodel",
+      "eval_criteria": "Should ask clarifying questions about scope (size, fixtures, layout changes)"
+    },
+    {
+      "user": "It's a 5x8 master bathroom. We're keeping the same layout but replacing the tub with a walk-in shower, new vanity, new tile floors and shower walls, and new fixtures.",
+      "eval_criteria": "Should provide a ballpark range with line items and note regional variation"
+    },
+    {
+      "user": "What about if we move the plumbing for the shower to the opposite wall?",
+      "eval_criteria": "Should explain cost impact of plumbing relocation specifically"
+    }
+  ]
+}

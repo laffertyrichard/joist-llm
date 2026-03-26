@@ -1,0 +1,5 @@
+Describe this construction plan/blueprint image in detail. Identify: room names and approximate dimensions, door and window locations, structural elements (load-bearing walls, beams), any annotations or notes visible, and the overall layout/flow. Return structured JSON with: "rooms" (array of {"name": string, "width_ft": number or null, "length_ft": number or null}), "doors" (number), "windows" (number), "structural_notes" (array of strings), "annotations" (array of strings).
+
+Note: This prompt is used with a blueprint image attached. For text-only models, skip this benchmark.
+
+Return ONLY valid JSON, no other text.

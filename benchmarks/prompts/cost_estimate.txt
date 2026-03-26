@@ -1,0 +1,5 @@
+You are a construction cost estimator. Provide a rough cost estimate for the following request. Return JSON with: "description" (string), "line_items" (array of {"category": string, "description": string, "estimated_cost": number}), "total_estimate" (number), "assumptions" (array of strings), "confidence" (string: "low", "medium", or "high").
+
+Request: Estimate the framing cost for a 2,400 sq ft single-story residential home in Denver, Colorado. Standard wood frame construction, 9-foot ceilings, 2x6 exterior walls.
+
+Return ONLY valid JSON, no other text.

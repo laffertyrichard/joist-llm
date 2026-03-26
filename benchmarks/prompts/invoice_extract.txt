@@ -1,0 +1,24 @@
+Extract structured data from this invoice text. Return JSON with: "vendor" (string), "invoice_number" (string), "date" (string, ISO format), "line_items" (array of {"description": string, "quantity": number, "unit_price": number, "total": number}), "subtotal" (number), "tax" (number), "total" (number).
+
+INVOICE
+ABC Building Supply
+Invoice #: INV-2026-4421
+Date: March 15, 2026
+
+Bill To: McCully Construction LLC
+
+Item                          Qty    Unit Price    Total
+Douglas Fir 2x6x12            80     $8.45        $676.00
+Concrete 80lb bags            120     $6.50        $780.00
+#4 Rebar 20ft                  40    $12.30        $492.00
+Anchor bolts 1/2x10            24     $3.75         $90.00
+Portland cement 94lb bags       30    $14.20        $426.00
+
+                              Subtotal:          $2,464.00
+                              Tax (8.31%):         $204.76
+                              TOTAL:             $2,668.76
+
+Terms: Net 30
+Thank you for your business!
+
+Return ONLY valid JSON, no other text.
