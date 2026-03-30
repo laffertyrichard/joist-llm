@@ -1,64 +1,67 @@
 # Vision benchmark image manifest.
 # Each entry defines a curated test image, its source, and scoring criteria.
-# Expected values (rooms, counts, answers) must be filled in after
-# reviewing the actual blueprint pages.
+# All images sourced from Nackard_CD_RPBI.pdf (McCully Construction docs).
 
 images:
   - file: floor_plan_level1.png
-    source: "11.10.25_Drawing Set_Nackard.pdf"
-    page: 0  # UPDATE after reviewing PDF pages
+    source: "Nackard_CD_RPBI.pdf"
+    page: 6  # Sheet A.2 - Architectural Floor Plan
     sheet_type: floor_plan
     prompt_types: [describe, extract, qa]
     extract_prompt_file: vision_extract_floor.txt
     extract_expected:
-      min_count: 3
-      expected_names: []  # UPDATE: e.g. ["Lobby", "Office", "Restroom"]
+      min_count: 5
+      expected_names: ["Kitchen", "Garage", "Laundry", "Living", "Master"]
     qa_questions:
-      - question: "What is the overall building width shown on this plan?"
-        expected_contains: []  # UPDATE: e.g. ["feet", "ft"]
+      - question: "What room is adjacent to the garage in this floor plan?"
+        expected_contains: ["Laundry", "laundry"]
+      - question: "What type of drawing is this and what sheet number is shown?"
+        expected_contains: ["floor plan", "A.2"]
 
-  - file: elevation_east.png
-    source: "11.10.25_Drawing Set_Nackard.pdf"
-    page: 0  # UPDATE after reviewing PDF pages
+  - file: dimension_floor_plan.png
+    source: "Nackard_CD_RPBI.pdf"
+    page: 8  # Sheet A.4 - Dimension Floor Plan
+    sheet_type: floor_plan
+    prompt_types: [describe, qa]
+    qa_questions:
+      - question: "Are dimension strings visible on this drawing? Describe the types of dimensions shown."
+        expected_contains: ["dimension", "feet", "inches"]
+
+  - file: elevation_all.png
+    source: "Nackard_CD_RPBI.pdf"
+    page: 14  # Sheet A.6 - Elevations 01
     sheet_type: elevation
     prompt_types: [describe, qa]
     qa_questions:
       - question: "What materials are visible on the exterior facade?"
-        expected_contains: []  # UPDATE after reviewing
-
-  - file: building_section.png
-    source: "Nackard_CD_RPBI.pdf"
-    page: 0  # UPDATE after reviewing PDF pages
-    sheet_type: section
-    prompt_types: [describe, qa]
-    qa_questions:
-      - question: "What is the floor-to-floor height shown in this section?"
-        expected_contains: []  # UPDATE after reviewing
+        expected_contains: ["masonry", "stone", "shingle"]
+      - question: "How many elevation views are shown on this sheet?"
+        expected_contains: ["four", "4"]
 
   - file: wall_detail.png
     source: "Nackard_CD_RPBI.pdf"
-    page: 0  # UPDATE after reviewing PDF pages
+    page: 16  # Sheet D.0.1 - Construction Details
     sheet_type: detail
     prompt_types: [describe, extract, qa]
     extract_prompt_file: vision_extract_detail.txt
     extract_expected:
       min_count: 2
-      expected_names: []  # UPDATE: e.g. ["gypsum board", "insulation"]
+      expected_names: ["concrete", "wood", "stud", "plywood"]
     qa_questions:
-      - question: "What material is specified for the exterior wall assembly?"
-        expected_contains: []  # UPDATE after reviewing
+      - question: "What construction details are shown on this sheet?"
+        expected_contains: ["wall", "framing", "concrete"]
 
-  - file: door_schedule.png
-    source: "11.10.25_Drawing Set_Nackard.pdf"
-    page: 0  # UPDATE after reviewing PDF pages
+  - file: nailing_schedule.png
+    source: "Nackard_CD_RPBI.pdf"
+    page: 17  # Sheet D.0.2 - Construction Details with nailing schedule
     sheet_type: schedule
     prompt_types: [describe, schedule]
     schedule_expected:
       min_entries: 3
-      expected_marks: []  # UPDATE: e.g. ["1", "2", "3"]
+      expected_marks: ["012", "013", "014", "015"]
 
   - file: title_sheet.png
-    source: "11.10.25_Drawing Set_Nackard.pdf"
-    page: 0  # UPDATE - typically page 1
+    source: "Nackard_CD_RPBI.pdf"
+    page: 1  # Sheet GN.1 - Specifications / General Notes
     sheet_type: title_sheet
     prompt_types: [describe]
