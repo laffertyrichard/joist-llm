@@ -152,6 +152,21 @@ def test_score_extraction_partial_match() -> None:
     assert 0.0 < score["score"] < 1.0
 
 
+def test_run_vision_benchmark_builds_correct_messages(tiny_png: Path) -> None:
+    """Verify the vision benchmark builds multimodal messages correctly."""
+    from benchmarks.run_benchmarks import build_vision_message
+
+    prompt = "Describe this construction drawing."
+    messages = build_vision_message(tiny_png, prompt)
+
+    # Should produce a single user message with image + text content
+    assert len(messages) == 1
+    content = messages[0]["content"]
+    assert content[0]["type"] == "image_url"
+    assert content[1]["type"] == "text"
+    assert content[1]["text"] == prompt
+
+
 def test_convert_pdf_page_missing_file() -> None:
     from benchmarks.run_benchmarks import convert_pdf_page
 

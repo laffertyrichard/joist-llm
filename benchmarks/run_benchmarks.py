@@ -195,6 +195,174 @@ def convert_pdf_page(pdf_path: Path, page: int, output: Path, dpi: int = 200) ->
     return output
 
 
+def run_vision_benchmark(
+    client: OpenAI,
+    model: str,
+    image_path: Path,
+    prompt_name: str,
+    prompt_text: str,
+) -> BenchmarkResult:
+    """Run a single vision model benchmark with streaming to measure TTFT."""
+    first_token_time = None
+    tokens = []
+    messages = build_vision_message(image_path, prompt_text)
+    start = time.perf_counter()
+
+    try:
+        stream = client.chat.completions.create(
+            model=model,
+            messages=messages,
+            stream=True,
+            temperature=0.1,
+        )
+
+        for chunk in stream:
+            if chunk.choices and chunk.choices[0].delta.content:
+                if first_token_time is None:
+                    first_token_time = time.perf_counter()
+                tokens.append(chunk.choices[0].delta.content)
+
+        end = time.perf_counter()
+        total_time_ms = (end - start) * 1000
+        ttft_ms = (first_token_time - start) * 1000 if first_token_time else total_time_ms
+        response_text = "".join(tokens)
+        total_tokens = len(tokens)
+        tps = total_tokens / (end - (first_token_time or start)) if first_token_time else 0
+
+        return BenchmarkResult(
+            model=model,
+            prompt_name=f"vision_{prompt_name}",
+            time_to_first_token_ms=round(ttft_ms, 1),
+            total_time_ms=round(total_time_ms, 1),
+            total_tokens=total_tokens,
+            tokens_per_sec=round(tps, 1),
+            response=response_text,
+        )
+
+    except Exception as e:
+        end = time.perf_counter()
+        return BenchmarkResult(
+            model=model,
+            prompt_name=f"vision_{prompt_name}",
+            time_to_first_token_ms=0,
+            total_time_ms=round((end - start) * 1000, 1),
+            total_tokens=0,
+            tokens_per_sec=0,
+            response="",
+            error=str(e),
+        )
+
+
+VISION_PROMPT_TYPES = ["describe", "extract", "qa", "schedule"]
+
+
+def run_vision_benchmarks(
+    models: list[str] | None = None,
+    prompt_filter: str | None = None,
+) -> BenchmarkRun:
+    """Run vision benchmarks across models and curated images."""
+    client = OpenAI(base_url=OLLAMA_BASE_URL, api_key="ollama")
+    available = get_available_models(client)
+
+    target_models = models or VISION_MODELS
+    target_models = [m for m in target_models if m in available]
+
+    if not target_models:
+        print(f"No vision models available. Available: {available}")
+        return BenchmarkRun()
+
+    manifest = load_manifest()
+    if not manifest:
+        print("No images in manifest. Run --convert to create test images first.")
+        return BenchmarkRun()
+
+    print(f"Vision models to benchmark: {target_models}")
+    print(f"Images in manifest: {len(manifest)}")
+
+    run = BenchmarkRun()
+
+    for model in target_models:
+        print(f"\n{'=' * 60}")
+        print(f"Vision Model: {model}")
+        print(f"{'=' * 60}")
+
+        for entry in manifest:
+            image_path = IMAGES_DIR / entry["file"]
+            if not image_path.exists():
+                print(f"  SKIP {entry['file']} (not found)")
+                continue
+
+            prompt_types = entry.get("prompt_types", ["describe"])
+            if prompt_filter:
+                prompt_types = [p for p in prompt_types if prompt_filter in p]
+
+            for ptype in prompt_types:
+                label = f"{entry['file']}:{ptype}"
+                print(f"  {label}...", end=" ", flush=True)
+
+                if ptype == "describe":
+                    prompt_text = load_prompt("vision_describe")
+                elif ptype == "extract":
+                    prompt_file = entry.get("extract_prompt_file", "vision_extract_floor.txt")
+                    prompt_text = load_prompt(prompt_file.replace(".txt", ""))
+                elif ptype == "qa":
+                    questions = entry.get("qa_questions", [])
+                    if not questions:
+                        print("SKIP (no questions)")
+                        continue
+                    qa_template = load_prompt("vision_qa")
+                    for q in questions:
+                        print(f"\n    Q: {q['question'][:60]}...", end=" ", flush=True)
+                        prompt_text = qa_template.replace("{question}", q["question"])
+                        result = run_vision_benchmark(
+                            client,
+                            model,
+                            image_path,
+                            f"qa_{entry['file']}",
+                            prompt_text,
+                        )
+                        run.results.append(asdict(result))
+                        if result.error:
+                            print(f"ERROR: {result.error}")
+                        else:
+                            print(f"TTFT: {result.time_to_first_token_ms}ms")
+                    continue
+                elif ptype == "schedule":
+                    prompt_text = load_prompt("vision_schedule")
+                else:
+                    print(f"SKIP (unknown type: {ptype})")
+                    continue
+
+                result = run_vision_benchmark(
+                    client,
+                    model,
+                    image_path,
+                    f"{ptype}_{entry['file']}",
+                    prompt_text,
+                )
+                run.results.append(asdict(result))
+
+                if result.error:
+                    print(f"ERROR: {result.error}")
+                else:
+                    print(
+                        f"TTFT: {result.time_to_first_token_ms}ms, Tok/s: {result.tokens_per_sec}"
+                    )
+
+                    # Auto-score extraction and schedule prompts
+                    if ptype == "extract" and "extract_expected" in entry:
+                        score = score_extraction(result.response, entry["extract_expected"])
+                        print(
+                            f"    Score: {score['score']} (JSON: {score['valid_json']}, "
+                            f"names: {score['expected_names_matched']}/{score['expected_names_total']})"
+                        )
+                    elif ptype == "schedule" and "schedule_expected" in entry:
+                        score = score_extraction(result.response, entry["schedule_expected"])
+                        print(f"    Score: {score['score']} (JSON: {score['valid_json']})")
+
+    return run
+
+
 def run_single_benchmark(
     client: OpenAI,
     model: str,
