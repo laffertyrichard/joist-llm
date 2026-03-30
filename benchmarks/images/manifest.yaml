@@ -1,0 +1,64 @@
+# Vision benchmark image manifest.
+# Each entry defines a curated test image, its source, and scoring criteria.
+# Expected values (rooms, counts, answers) must be filled in after
+# reviewing the actual blueprint pages.
+
+images:
+  - file: floor_plan_level1.png
+    source: "11.10.25_Drawing Set_Nackard.pdf"
+    page: 0  # UPDATE after reviewing PDF pages
+    sheet_type: floor_plan
+    prompt_types: [describe, extract, qa]
+    extract_prompt_file: vision_extract_floor.txt
+    extract_expected:
+      min_count: 3
+      expected_names: []  # UPDATE: e.g. ["Lobby", "Office", "Restroom"]
+    qa_questions:
+      - question: "What is the overall building width shown on this plan?"
+        expected_contains: []  # UPDATE: e.g. ["feet", "ft"]
+
+  - file: elevation_east.png
+    source: "11.10.25_Drawing Set_Nackard.pdf"
+    page: 0  # UPDATE after reviewing PDF pages
+    sheet_type: elevation
+    prompt_types: [describe, qa]
+    qa_questions:
+      - question: "What materials are visible on the exterior facade?"
+        expected_contains: []  # UPDATE after reviewing
+
+  - file: building_section.png
+    source: "Nackard_CD_RPBI.pdf"
+    page: 0  # UPDATE after reviewing PDF pages
+    sheet_type: section
+    prompt_types: [describe, qa]
+    qa_questions:
+      - question: "What is the floor-to-floor height shown in this section?"
+        expected_contains: []  # UPDATE after reviewing
+
+  - file: wall_detail.png
+    source: "Nackard_CD_RPBI.pdf"
+    page: 0  # UPDATE after reviewing PDF pages
+    sheet_type: detail
+    prompt_types: [describe, extract, qa]
+    extract_prompt_file: vision_extract_detail.txt
+    extract_expected:
+      min_count: 2
+      expected_names: []  # UPDATE: e.g. ["gypsum board", "insulation"]
+    qa_questions:
+      - question: "What material is specified for the exterior wall assembly?"
+        expected_contains: []  # UPDATE after reviewing
+
+  - file: door_schedule.png
+    source: "11.10.25_Drawing Set_Nackard.pdf"
+    page: 0  # UPDATE after reviewing PDF pages
+    sheet_type: schedule
+    prompt_types: [describe, schedule]
+    schedule_expected:
+      min_entries: 3
+      expected_marks: []  # UPDATE: e.g. ["1", "2", "3"]
+
+  - file: title_sheet.png
+    source: "11.10.25_Drawing Set_Nackard.pdf"
+    page: 0  # UPDATE - typically page 1
+    sheet_type: title_sheet
+    prompt_types: [describe]
