@@ -1,9 +1,14 @@
 """Benchmark runner for local LLM model evaluation.
 
 Usage:
-    python benchmarks/run_benchmarks.py                    # Run all models, all prompts
+    python benchmarks/run_benchmarks.py                    # Run all text models, all prompts
     python benchmarks/run_benchmarks.py --model qwen2.5:7b # Single model
     python benchmarks/run_benchmarks.py --prompt cost_estimate  # Single prompt
+    python benchmarks/run_benchmarks.py --vision               # Run vision benchmarks
+    python benchmarks/run_benchmarks.py --vision --model qwen2.5vl:7b  # Single vision model
+    python benchmarks/run_benchmarks.py --vision --prompt describe     # Single vision prompt type
+    python benchmarks/run_benchmarks.py --all                  # Run text + vision benchmarks
+    python benchmarks/run_benchmarks.py --convert --pdf FILE --page N --output FILE  # Convert PDF page
 """
 
 from __future__ import annotations
@@ -523,26 +528,26 @@ def run_benchmarks(
     return run
 
 
-def save_results(run: BenchmarkRun) -> Path:
+def save_results(run: BenchmarkRun, prefix: str = "benchmark") -> Path:
     """Save benchmark results to JSON."""
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-    path = RESULTS_DIR / f"benchmark-{ts}.json"
+    path = RESULTS_DIR / f"{prefix}-{ts}.json"
     path.write_text(json.dumps(asdict(run), indent=2))
     return path
 
 
-def print_summary(run: BenchmarkRun) -> None:
+def print_summary(run: BenchmarkRun, title: str = "SUMMARY") -> None:
     """Print a summary comparison table."""
     print(f"\n{'=' * 80}")
-    print("SUMMARY")
+    print(title)
     print(f"{'=' * 80}")
-    print(f"{'Model':<25} {'Prompt':<20} {'TTFT(ms)':>10} {'Total(ms)':>10} {'Tok/s':>8}")
-    print("-" * 80)
+    print(f"{'Model':<25} {'Prompt':<30} {'TTFT(ms)':>10} {'Total(ms)':>10} {'Tok/s':>8}")
+    print("-" * 90)
     for r in run.results:
         if not r["error"]:
             print(
-                f"{r['model']:<25} {r['prompt_name']:<20} "
+                f"{r['model']:<25} {r['prompt_name']:<30} "
                 f"{r['time_to_first_token_ms']:>10.1f} "
                 f"{r['total_time_ms']:>10.1f} "
                 f"{r['tokens_per_sec']:>8.1f}"
@@ -553,17 +558,45 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Benchmark local LLMs for Joist")
     parser.add_argument("--model", help="Benchmark a single model")
     parser.add_argument("--prompt", help="Filter to prompts containing this string")
+    parser.add_argument("--vision", action="store_true", help="Run vision benchmarks")
+    parser.add_argument("--all", action="store_true", help="Run text + vision benchmarks")
+    parser.add_argument("--convert", action="store_true", help="Convert a PDF page to PNG")
+    parser.add_argument("--pdf", help="PDF file path (for --convert)")
+    parser.add_argument("--page", type=int, help="Page number, 1-based (for --convert)")
+    parser.add_argument("--output", help="Output PNG path (for --convert)")
+    parser.add_argument(
+        "--dpi", type=int, default=200, help="DPI for PDF conversion (default 200)"
+    )
     args = parser.parse_args()
 
-    models = [args.model] if args.model else None
-    run = run_benchmarks(models=models, prompt_filter=args.prompt)
+    if args.convert:
+        if not all([args.pdf, args.page, args.output]):
+            parser.error("--convert requires --pdf, --page, and --output")
+        out = convert_pdf_page(Path(args.pdf), args.page, Path(args.output), dpi=args.dpi)
+        print(f"Saved: {out}")
+        return
 
-    if run.results:
-        path = save_results(run)
-        print_summary(run)
-        print(f"\nResults saved to: {path}")
-    else:
-        print("No results generated.")
+    models = [args.model] if args.model else None
+    run_text = args.all or not args.vision
+    run_vis = args.all or args.vision
+
+    if run_vis:
+        vis_run = run_vision_benchmarks(models=models, prompt_filter=args.prompt)
+        if vis_run.results:
+            path = save_results(vis_run, prefix="vision-benchmark")
+            print_summary(vis_run, title="VISION SUMMARY")
+            print(f"\nVision results saved to: {path}")
+        else:
+            print("No vision results generated.")
+
+    if run_text:
+        text_run = run_benchmarks(models=models, prompt_filter=args.prompt)
+        if text_run.results:
+            path = save_results(text_run)
+            print_summary(text_run)
+            print(f"\nText results saved to: {path}")
+        else:
+            print("No text results generated.")
 
 
 if __name__ == "__main__":
