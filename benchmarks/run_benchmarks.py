@@ -9,6 +9,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import time
 from dataclasses import asdict, dataclass, field
@@ -16,10 +17,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from openai import OpenAI
+import yaml
 
 OLLAMA_BASE_URL = "http://localhost:11434/v1"
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 RESULTS_DIR = Path(__file__).parent / "results"
+IMAGES_DIR = Path(__file__).parent / "images"
 
 LARGE_MODELS = [
     "qwen2.5:32b",
@@ -80,6 +83,87 @@ def load_prompt(name: str) -> str:
     if json_path.exists():
         return json_path.read_text().strip()
     raise FileNotFoundError(f"No prompt file found for: {name}")
+
+
+def encode_image_base64(image_path: Path) -> str:
+    """Encode an image file to base64 string."""
+    if not image_path.exists():
+        raise FileNotFoundError(f"Image not found: {image_path}")
+    return base64.b64encode(image_path.read_bytes()).decode("utf-8")
+
+
+def load_manifest(manifest_path: Path | None = None) -> list[dict]:
+    """Load the vision benchmark image manifest."""
+    path = manifest_path or (IMAGES_DIR / "manifest.yaml")
+    if not path.exists():
+        raise FileNotFoundError(f"Manifest not found: {path}")
+    data = yaml.safe_load(path.read_text())
+    return data.get("images", [])
+
+
+def build_vision_message(image_path: Path, prompt_text: str) -> list[dict]:
+    """Build a multimodal message with an image and text prompt."""
+    b64 = encode_image_base64(image_path)
+    suffix = image_path.suffix.lstrip(".").lower()
+    mime = f"image/{suffix}" if suffix != "jpg" else "image/jpeg"
+    return [
+        {
+            "role": "user",
+            "content": [
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:{mime};base64,{b64}"},
+                },
+                {"type": "text", "text": prompt_text},
+            ],
+        }
+    ]
+
+
+def score_extraction(response: str, expected: dict) -> dict:
+    """Score a structured extraction response against expected values.
+
+    Returns a dict with valid_json, items_found, expected_names_matched,
+    expected_names_total, and a composite score (0.0 - 1.0).
+    """
+    result = {
+        "valid_json": False,
+        "items_found": 0,
+        "expected_names_matched": 0,
+        "expected_names_total": len(expected.get("expected_names", [])),
+        "score": 0.0,
+    }
+
+    try:
+        parsed = json.loads(response)
+    except (json.JSONDecodeError, TypeError):
+        return result
+
+    result["valid_json"] = True
+
+    # Find the first list value in the parsed JSON (rooms, materials, entries, etc.)
+    items = []
+    for v in parsed.values():
+        if isinstance(v, list):
+            items = v
+            break
+    result["items_found"] = len(items)
+
+    # Check expected names against all string values in items
+    expected_names = expected.get("expected_names", [])
+    all_values = " ".join(
+        str(v).lower() for item in items if isinstance(item, dict) for v in item.values()
+    )
+    matched = sum(1 for name in expected_names if name.lower() in all_values)
+    result["expected_names_matched"] = matched
+
+    # Composite score
+    min_count = expected.get("min_count", 0)
+    count_score = min(len(items) / max(min_count, 1), 1.0)
+    names_score = matched / max(len(expected_names), 1)
+    result["score"] = round(0.3 + (0.35 * count_score) + (0.35 * names_score), 3)
+
+    return result
 
 
 def run_single_benchmark(
