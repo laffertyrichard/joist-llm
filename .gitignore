@@ -7,3 +7,4 @@ benchmarks/results/*.csv
 dist/
 *.egg-info/
 .ruff_cache/
+.worktrees/
