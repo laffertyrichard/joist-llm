@@ -150,3 +150,10 @@ def test_score_extraction_partial_match() -> None:
     assert score["expected_names_matched"] == 1
     assert score["expected_names_total"] == 3
     assert 0.0 < score["score"] < 1.0
+
+
+def test_convert_pdf_page_missing_file() -> None:
+    from benchmarks.run_benchmarks import convert_pdf_page
+
+    with pytest.raises(FileNotFoundError):
+        convert_pdf_page(Path("/nonexistent.pdf"), page=1, output=Path("/tmp/out.png"))

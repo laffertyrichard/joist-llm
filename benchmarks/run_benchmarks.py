@@ -166,6 +166,35 @@ def score_extraction(response: str, expected: dict) -> dict:
     return result
 
 
+def convert_pdf_page(pdf_path: Path, page: int, output: Path, dpi: int = 200) -> Path:
+    """Convert a single PDF page to a PNG image.
+
+    Args:
+        pdf_path: Path to the PDF file.
+        page: 1-based page number to convert.
+        output: Path for the output PNG file.
+        dpi: Resolution for conversion (default 200 — good balance for blueprints).
+    """
+    if not pdf_path.exists():
+        raise FileNotFoundError(f"PDF not found: {pdf_path}")
+
+    from pdf2image import convert_from_path
+
+    images = convert_from_path(
+        pdf_path,
+        first_page=page,
+        last_page=page,
+        dpi=dpi,
+        fmt="png",
+    )
+    if not images:
+        raise ValueError(f"No image produced for page {page} of {pdf_path}")
+
+    output.parent.mkdir(parents=True, exist_ok=True)
+    images[0].save(output, "PNG")
+    return output
+
+
 def run_single_benchmark(
     client: OpenAI,
     model: str,
