@@ -1,0 +1,3 @@
+Look at this construction drawing and answer the following question. Be specific and cite any dimensions, labels, or notes you can read from the drawing.
+
+Question: {question}

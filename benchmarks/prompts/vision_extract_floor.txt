@@ -1,0 +1,2 @@
+Extract all room names, room numbers, and dimensions visible in this floor plan. Return ONLY valid JSON in this format:
+{"rooms": [{"name": "", "number": "", "dimensions": ""}], "total_rooms": 0}

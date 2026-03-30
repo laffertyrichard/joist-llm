@@ -1,0 +1,2 @@
+Extract all material callouts and specifications visible in this construction detail. Return ONLY valid JSON in this format:
+{"materials": [{"name": "", "specification": "", "location": ""}], "detail_title": ""}

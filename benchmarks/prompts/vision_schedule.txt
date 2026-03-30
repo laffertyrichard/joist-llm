@@ -1,0 +1,2 @@
+Extract the complete schedule/table data from this construction drawing. Return ONLY valid JSON in this format:
+{"schedule_type": "", "entries": [{"mark": "", "description": "", "size": "", "notes": ""}]}
