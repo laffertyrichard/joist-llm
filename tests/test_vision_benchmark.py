@@ -2,14 +2,9 @@ from __future__ import annotations
 
 import base64
 from pathlib import Path
-from unittest.mock import patch
 
 import pytest
 import yaml
-
-
-# We'll import from run_benchmarks after implementation
-# For now, define the test expectations
 
 
 @pytest.fixture
