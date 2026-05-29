@@ -27,7 +27,7 @@ Cleanest JSON output (bare, no fences, no extra formatting). Slower than mistral
 
 ### Best Coding/Reasoning Model: Huihui-Qwen3.6-27B-abliterated (2026-05-29)
 
-Top scorer on both the Cleanup-Suite (0.937) and Reasoning-Suite (0.79 no-think / 1.00 thinking), and the only model tested that solves the `regex_inversion` constraint task that hangs every R1-family model. Run no-think (Ollama `think: false` or MLX) for ~40 s interactive latency; enable thinking only for chained-arithmetic tasks. Slow (~12 tok/s MLX, ~7 tok/s Ollama) and has a flaky zero-output cold-start failure — gate with a wall-clock ceiling and retry. See the May 29 Leaderboard Update below for full results. **Prefer `Qwen3-Coder-30B-A3B-Instruct-4bit` (MLX, ~62 tok/s) when throughput matters more than peak accuracy.**
+Top scorer on both the Cleanup-Suite (0.937) and Reasoning-Suite (0.79 no-think / 1.00 thinking), and the only model tested that solves the `regex_inversion` constraint task that hangs every R1-family model. Run no-think (Ollama `think: false` or MLX) for ~40 s interactive latency; enable thinking only for chained-arithmetic tasks. Slow (~12 tok/s MLX, ~7 tok/s Ollama) and has a flaky zero-output cold-start failure — gate with a wall-clock ceiling and retry. See the May 29 Leaderboard Update below for full results. **For fast cleanup, prefer `Kimi-Linear-48B-A3B-Instruct-4bit` (MLX, 0.900, ~62 tok/s) — near-abliterated accuracy at ~5× the speed; it tops the same speed tier as `Qwen3-Coder-30B-A3B-Instruct-4bit` (0.850, ~62 tok/s).** Reach for abliterated only when peak accuracy or hard reasoning (constraint satisfaction, chained arithmetic) is required — none of the fast MoEs clear its no-think reasoning score (0.764). See May 29 Leaderboard Update #2 below.
 
 **Prior pick — qwen3:30b-a3b (MoE):** Still solid for coding where verbose reasoning is acceptable. 500ms TTFT, 58 tok/s — 4x faster TTFT and 3.5x faster throughput than mistral-small:24b. Correctly identifies bugs, writes proper Pydantic v2 code, handles construction domain logic. **Not suitable for pipeline structured output** — ignores "return only JSON" instructions and outputs reasoning inline. Requires native Ollama API with `think: false`; the OpenAI-compatible endpoint does not support disabling thinking mode. 18GB VRAM (MoE architecture).
 
@@ -242,6 +242,48 @@ Two decisive findings:
 
 Result files: `benchmarks/results/cleanup-suite-mlx-20260529-084507.json`, `cleanup-suite-mlx-20260529-084626.json`, `reasoning-suite-mlx-20260529-{084552,090959}.json`, `reasoning-suite-ollama-20260529-082144.json`.
 
+### May 29 Leaderboard Update #2: Gemma 4, Llama 3.3 70B, Kimi-Linear (MLX, 2026-05-29)
+
+Evaluated three models against the existing Cleanup-Suite (7 tracks) and Reasoning-Suite (5 tasks) on MLX. Skipped as already-benchmarked: **Qwen2.5-Coder-32B** (`Qwen2.5-Coder-32B-Instruct-4bit`, cleanup) and **DeepSeek-R1 32B** (= `DeepSeek-R1-Distill-Qwen-32B-4bit`, reasoning). Llama 4 Scout 109B was deferred (≈55 GB resident is the OOM regime on 64 GB).
+
+Model identity notes: "Gemma 4 26B" resolves to the official MoE **`gemma-4-26b-a4b-it-4bit`** (26B total / **4B active**). "Llama 3.3 70B" here is the **base instruct** `Llama-3.3-70B-Instruct-4bit` — distinct from the R1 *distill* tested above, and it loads/serves on MLX (~41 GB RSS) despite the Ollama OOM. **Kimi-Linear-48B-A3B-Instruct-4bit** (MoE 48B / 3B active, novel linear attention) is the only Kimi flagship-adjacent model that fits 64 GB; K2/K2.5/K2.6 (1T MoE) do not.
+
+**Cleanup-Suite (MLX, 7 tracks, weighted) — new rows merged with May-29 baselines:**
+
+| Rank | Model | Accuracy | JSON | Correct | Avg tok/s |
+|---|---|---|---|---|---|
+| **1** | Huihui-Qwen3.6-27B-abliterated-4.5bit | **0.937** | 7/7 | 6/7 | ~12 |
+| **2** | **Kimi-Linear-48B-A3B-Instruct-4bit** | **0.900** | 7/7 | 6/7 | **~62** |
+| 3 | Llama-3.3-70B-Instruct-4bit | 0.885 | 7/7 | 5/7 | ~5.5 |
+| 4 | gemma-4-26b-a4b-it-4bit (no-think) | 0.865 | 7/7 | 5/7 | ~57 |
+| 5 | Qwen3-Coder-30B-A3B-Instruct-4bit | 0.850 | 7/7 | 5/7 | ~62 |
+
+**Reasoning-Suite (MLX, 5 tasks, weighted) — new rows merged with May-29 baselines:**
+
+| Model | Accuracy | Correct | Avg tok/s | Notes |
+|---|---|---|---|---|
+| Huihui-Qwen3.6-27B-abliterated (think-ON) | 1.000 | 5/5 | ~11 | ~20 min total |
+| Huihui-Qwen3.6-27B-abliterated (no-think) | 0.764 | 3/5 | ~11 | |
+| gemma-4-26b-a4b-it (no-think) | 0.64–0.76 | 3/5 | ~54 | run-to-run variance; see below |
+| Llama-3.3-70B-Instruct | 0.571 | 3/5 | ~5.3 | concise, no hang |
+| Kimi-Linear-48B-A3B-Instruct | 0.529 | 2/5 | **~65** | fastest; whole suite in ~6 s |
+| Qwen3-Coder-30B-A3B-Instruct | 0.464 | 2/5 | ~62 | |
+| gemma-4-26b-a4b-it (**think-ON**) | 0.214 | 1/5 | ~52 | **pathological — avoid** |
+
+**Reasoning prompt-parity caveat.** The runner's `_pick_system_prompt` hands the qwen3-family (including abliterated — `"qwen3.6"` matches the `"qwen3"` substring) the JSON-only `QWEN3_SYSTEM` ("/no_think … return ONLY a single JSON object"), while Gemma/Llama/Kimi fall through to the step-by-step `REASONING_SYSTEM` ("Think through the problem carefully…"). So the no-think rows are **not** strictly apples-to-apples on the system prompt — that prompt difference is exactly why Gemma solved `bid_arithmetic` (reasoning in-content) and abliterated did not. The headline (abliterated leads, none of the new models clear 0.764) survives because the step-by-step prompt, if anything, *favors* the new models on arithmetic and they still fall short overall; matched prompting would only widen the gap. max_tokens was held at parity (8192).
+
+**Per-model verdicts:**
+
+- **Kimi-Linear-48B-A3B — best new model; recommend for fast cleanup.** 0.900 cleanup at ~62 tok/s is near-abliterated accuracy (0.937) at ~5× the speed, matching Qwen3-Coder's throughput but +0.05 accuracy — and it is the only model that scored a perfect `error_audit` (the discriminating track Gemma and Llama both missed). Its only cleanup miss is slop detection (precision 0.18, recall 1.0 — extreme but *safe* over-flagging). Reasoning is weak (0.529): like other non-reasoning instruct models it fails chained arithmetic, but it handles `regex_inversion` partially (0.8) without the R1 hang and never rambles. Not a thinking model. **Setup gotchas:** custom arch requires `--trust-remote-code` (now passed by both runners) plus `tiktoken` + `blobfile` in the mlx-lm tool env (`uv tool install mlx-lm --with tiktoken --with blobfile`).
+- **gemma-4-26b-a4b — usable for fast cleanup no-think; do NOT enable thinking.** No-think cleanup 0.865 at ~57 tok/s (beats Qwen3-Coder). It is a hybrid thinking model that **defaults to thinking ON** and honors `chat_template_kwargs={"enable_thinking": false}`. With thinking on, the 1024-token cleanup budget is consumed entirely by reasoning → zero JSON (first run scored 0.35, 5/7 prompts at 0 output tokens; the runners now disable thinking for `gemma-4`). Reasoning think-ON is worse: **0.214**, 4/5 prompts run away to the token cap (~160 s) with zero final answer. No-think reasoning is variable (0.64–0.76) and prone to a token-cap runaway on `off_by_one` under the step-by-step system prompt; it does uniquely solve `bid_arithmetic` no-think by reasoning in-content (where abliterated no-think scores 0.0). Cleanup `error_audit` miss (0.33) was **under-detection** (answered all-KEEP, so the two REMOVE-worthy handlers were missed) — pure false-negatives. By this doc's convention that is the *conservative/safe-but-ineffective* failure (it never proposes deleting a live handler, unlike codestral's unsafe REMOVE-on-live-code), so it costs cleanup coverage but is not a removal risk.
+- **Llama-3.3-70B-Instruct (base) — strong cleanup accuracy, not worth the speed.** 0.885 cleanup (7/7 format) but ~5.5 tok/s — ~10× slower than Kimi-Linear/Qwen3-Coder for no accuracy gain. Reasoning 0.571 (weakest no-think), concise answers, no hang on `regex_inversion`. For short-prompt cleanup it is hard to justify over the 3B-active MoEs that match or beat it; the one use case it was earmarked for — high-quality RAG synthesis — is **not** what these suites measure, so this is not a verdict against it for that workload.
+
+Two decisive takeaways: (1) **Kimi-Linear-48B-A3B is the new fast-cleanup pick** — promote it alongside Qwen3-Coder; it dominates Qwen3-Coder on the same speed tier. (2) **Reasoning ranking is unchanged** — abliterated still leads; none of the three new models clears its no-think 0.764, and all three (like every non-reasoning instruct model) fail chained arithmetic when answering bare.
+
+**Scope of these verdicts:** both suites are short-prompt tests (cleanup judgment, 5 reasoning tasks). They do **not** measure the use cases the candidates were nominally for — RAG synthesis (Llama 70B), full-codebase / long-context (Llama 4 Scout), or Kimi-Linear's headline linear-attention long-context throughput. The Kimi-Linear recommendation here is for short-prompt cleanup specifically; its long-context advantage is untested. A long-context suite would be needed to evaluate those claims.
+
+Result files: `benchmarks/results/cleanup-suite-mlx-20260529-{101302 (gemma no-think),103344 (llama),121941 (kimi)}.json`, `reasoning-suite-mlx-20260529-{101803 (gemma no-think 4096),104250 (gemma no-think 8192),103039 (gemma think-ON),103531 (llama),122014 (kimi)}.json`. Diagnostic (thinking-budget failure): `cleanup-suite-mlx-20260529-101006.json`.
+
 ### 70B (original)
 
 llama3.3:70b: OOM crash — 42GB model exceeds available memory when KV cache is allocated. Cannot run on this hardware. (Note: superseded for the MLX runtime — DeepSeek-R1-Distill-Llama-70B-4bit does load and run via `mlx_lm.server`; see Reasoning-Suite Benchmark above.)
@@ -261,9 +303,50 @@ llama3.3:70b: OOM crash — 42GB model exceeds available memory when KV cache is
 - gemma3:12b is the only model that correctly identified the laundry room adjacent to the garage, demonstrating better spatial reasoning on construction drawings.
 - All models correctly identify drawing types (floor plan, elevation, detail, etc.) in describe prompts.
 
+### Kimi-VL-A3B-Thinking-2506 (MLX vision, 2026-05-29)
+
+First MLX vision model benchmarked. `mlx-community/Kimi-VL-A3B-Thinking-2506-6bit` (13 GB on disk, MoE 16B/3B-active vision-language, **thinking model** — only Thinking variants exist, no Instruct). Served via **mlx-vlm** (`mlx_vlm` 0.5.0), not Ollama — required a new runner (`benchmarks/run_vision_mlx.py` + `_mlx_vlm_worker.py`). Run: `vision-suite-mlx-20260529-130043.json`.
+
+**Verdict: do not adopt for blueprint QA. gemma3:12b stays the vision pick.** Kimi-VL runs cleanly and fast (35 tok/s, **18 GB peak — no OOM**, 10–40 s/cell — far better than qwen2.5vl's 52 GB / 30-min hang), and it correctly identifies drawing *types* and reads text-heavy sheets (title/specs panels accurate). But on the **pointed spatial/material QA — the tasks that actually discriminate vision models — it abandons the image and answers from floor-plan priors:**
+
+- **Spatial discriminator (the gemma3:12b head-to-head): FAIL.** "What room is adjacent to the garage?" → answered **"LIVING"** ("*Assuming* the garage is positioned next to the living area"); a bare-prompt run answered "utility room" ("*Since I can't see the image,* I'll think about typical layouts"). Gold = Laundry. **gemma3:12b gets this right; Kimi-VL does not.**
+- **Exterior materials: FAIL.** → "brick and stucco" ("*typical*… *standard*"). Gold = masonry/stone/shingle.
+- Both failures explicitly reason from priors ("assuming", "typical", "standard"), not from pixels — even though the *describe* prompts prove the model can see (it read real specification/area text). The pathology is pointed-QA-specific, not blindness.
+
+**QA tally 4/6 is an optimistic upper bound** — the scorer is `any(expected_substring in answer)`, so partial/loose matches pass: the "floor plan + A.2" question matched only "floor plan" while giving the wrong sheet number ("2", not "A.2"); the dimension-strings answer matched "dimension" but invented the values and omitted feet/inches. Of the True cells the elevation-count (named N/S/E/W = four) is the most likely grounded — though "four elevations" is also the prior-default answer, so even that isn't provable; the two image-dependent spatial questions are the clean Falses.
+
+**Extract/schedule: 0.0** — same JSON/fence failure as every other vision model (see Known Limitations), plus the thinking block makes it worse: `floor_plan_level1:extract` **ran away past the 300 s wall-clock ceiling** without closing `◁/think▷` (timed out → failure). Thinking adds latency to every cell for no QA benefit here.
+
+**Caveats:** images were downscaled to 1568 px long-side to bound memory (native up to 7200×4800 is the qwen2.5vl OOM path) — fine for the laundry discriminator, but may understate fine-detail reads (schedule marks, dimension text) vs the Ollama-resolution baselines. Kimi-VL uses Moonshot's `◁think▷`/`◁/think▷` delimiters (not `<think>`); the runner scores only the post-think answer. Setup: `uv tool install mlx-vlm`; serving must run on the main thread (MLX/Metal crashes off-thread), so the runner uses subprocess-per-cell under an OS `timeout`.
+
 ## Architecture Decisions
 
-**Two-tier routing:** Route user-facing chat and NL queries to qwen2.5:7b (fast TTFT, good quality). Route background jobs like document parsing and data transformation to mistral-small:24b or qwen2.5:32b.
+### Model Routing Guide (2026-05-29)
+
+Consolidated routing recommendation across all benchmarks to date. Supersedes the original two-tier note below where they conflict.
+
+| Task | Primary | Why | Fallback / when |
+|---|---|---|---|
+| User chat & NL queries | `qwen2.5:7b` | 629 ms TTFT, 49.7 tok/s, bare JSON — latency wins, 7B quality fine for conversational NL | `gemma3:4b` for max throughput on bulk/low-stakes |
+| Cleanup / code *judgment* (flag, classify, dedup, dead-code) | **`Kimi-Linear-48B-A3B-Instruct-4bit`** (MLX) | 0.900 @ ~62 tok/s — near-abliterated accuracy at ~5× the speed; only model with a perfect `error_audit` | `Qwen3-Coder-30B-A3B` (0.850, same speed) |
+| Code *generation* / refactor | `Qwen3-Coder-30B-A3B-Instruct-4bit` (MLX) | Purpose-built for codegen, ~62 tok/s. See caveat 1 — suites tested judgment, not generation | `Kimi-Linear` (judgment-strong, codegen untested) |
+| Background doc parsing / data transform (batch structured JSON) | **`Kimi-Linear-48B-A3B`** or `mistral-small:24b` | Kimi: 7/7 JSON format at ~62 tok/s — ~4× faster than mistral-small (16 tok/s) at equal compliance | `qwen2.5:32b` (cleanest JSON, slower) |
+| Hard reasoning (constraint satisfaction, chained arithmetic) | `Huihui-Qwen3.6-27B-abliterated` | Only model that solves `regex_inversion` + arithmetic. No-think (~0.76, ~40 s) interactive; think-ON (1.0) for chained arithmetic | none of the fast MoEs clear it |
+| Fast "good-enough" reasoning (no arithmetic/constraints) | `Kimi-Linear` / `gemma-4-26b-a4b` no-think | Sub-10 s, ~0.53–0.76 — stack-trace, code-path, root-cause | abliterated no-think when accuracy matters |
+| Vision / blueprints | `gemma3:12b` (accuracy), `gemma3:4b` (bulk) | Only models with correct spatial Q&A | `Kimi-VL-A3B` tested + rejected — fails the laundry spatial QA (guesses from priors); fast/safe on MLX but not accurate. See Vision section |
+| Overnight / offline peak accuracy | `Huihui-Qwen3.6-27B-abliterated` | 0.937 cleanup, 1.0 reasoning — eat the ~12 tok/s when wall-clock is free | — |
+
+**Fixed working set on 64 GB:** keep `qwen2.5:7b` (8 GB, chat, always warm) + `Kimi-Linear-48B-A3B` (27 GB) = ~35 GB; covers most day-to-day. Swap `abliterated` (27 GB) *in place of* Kimi for reasoning-heavy tasks. Never run two large models concurrently (and never three — see the 20–100× contention warning).
+
+**Hard routing lines (not preferences):**
+1. **Cleanup ≠ codegen.** The suites measure judgment, not code writing. Keep `Qwen3-Coder-30B` for generation/refactor until codegen is benchmarked directly — Kimi-Linear winning cleanup judgment does not prove better code output.
+2. **Every fast MoE fails bare arithmetic.** Gemma-4, Kimi-Linear, and Llama-70B all miss `bid_arithmetic` answering directly. Anything touching bid math / load rollups → route to abliterated (think-ON) or expect wrong answers.
+3. **Llama-3.3-70B: not a general workhorse.** 0.885 cleanup but ~10× slower than Kimi for no gain. Only justified for long-context RAG synthesis (untested).
+4. **Guards mandatory for slow/hybrid models** (abliterated, anything think-ON): per-prompt wall-clock ceiling, treat zero-output as failure + retry (flaky cold-start is real), and **never enable Gemma-4 thinking mode** (0.214, runs away to the token cap).
+
+One-line version: **Kimi-Linear for fast structured work and cleanup; abliterated for real reasoning or peak accuracy; qwen2.5:7b for chat; gemma3:12b for vision.** Everything else is a fallback or specialist.
+
+**Two-tier routing (original):** Route user-facing chat and NL queries to qwen2.5:7b (fast TTFT, good quality). Route background jobs like document parsing and data transformation to mistral-small:24b or qwen2.5:32b.
 
 **Avoid reasoning models for structured output:** deepseek-r1 variants produce `<think>...</think>` blocks before JSON output, inflating TTFT to 13-103 seconds. qwen3 models default to thinking mode (77-287s TTFT); disabling via `think: false` on native Ollama API recovers speed but the 30b-a3b MoE still dumps reasoning inline, ignoring format constraints.
 
@@ -284,7 +367,7 @@ llama3.3:70b: OOM crash — 42GB model exceeds available memory when KV cache is
 - Vision extraction scoring shows 0.0 across all models because they wrap JSON in markdown fences. A preprocessing step to strip fences before scoring would give more accurate quality metrics.
 - qwen2.5vl:7b could not complete the full benchmark — impractically slow on large blueprint images at native resolution.
 - Benchmarks used synthetic prompts. Real-world construction domain prompts (RFIs, submittals, change orders) may shift relative quality rankings.
-- 70B models are not viable on this hardware. Cloud fallback needed for any task that requires a larger reasoning model.
+- 70B models on Ollama OOM on this hardware (llama3.3:70b), but on MLX they are **viable, just not worth it**: `Llama-3.3-70B-Instruct-4bit` runs at ~41 GB RSS / ~5.5 tok/s (see May 29 Leaderboard Update #2), ~10× slower than the 3B-active MoEs that match or beat it on cleanup. Cloud fallback is still the right call when wall-clock matters or for tasks needing a larger model than fits.
 - deepseek-r1 models are only useful for offline/async jobs where latency doesn't matter and reasoning quality justifies the wait.
 - Throughput numbers reflect single-request load. Concurrent request behavior under API server load is not characterized.
 
