@@ -1,0 +1,71 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "provider": {
+    "mlx-planner": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "MLX Planner",
+      "options": { "baseURL": "http://127.0.0.1:7001/v1" },
+      "models": {
+        "mlx-community/Qwen3-32B-4bit": {
+          "name": "Qwen3-32B (planner)",
+          "limit": { "context": 32768, "output": 8192 }
+        }
+      }
+    },
+    "mlx-coder": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "MLX Coder",
+      "options": { "baseURL": "http://127.0.0.1:7002/v1" },
+      "models": {
+        "mlx-community/Qwen2.5-Coder-32B-Instruct-4bit": {
+          "name": "Qwen2.5-Coder-32B",
+          "limit": { "context": 32768, "output": 8192 }
+        }
+      }
+    },
+    "mlx-fast": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "MLX Fast",
+      "options": { "baseURL": "http://127.0.0.1:7003/v1" },
+      "models": {
+        "mlx-community/Qwen3-30B-A3B-Instruct-2507-4bit": {
+          "name": "Qwen3-30B-A3B (fast)",
+          "limit": { "context": 131072, "output": 8192 }
+        }
+      }
+    }
+  },
+  "agent": {
+    "planner": {
+      "description": "Top-level orchestrator. Reads code, decomposes work, and routes implementation to executor subagents (@coder for non-trivial code, @fast for quick edits and lookups). Plans before delegating; does not edit files directly.",
+      "mode": "primary",
+      "model": "mlx-planner/mlx-community/Qwen3-32B-4bit",
+      "temperature": 0.2,
+      "permission": {
+        "edit": "deny",
+        "bash": "ask",
+        "webfetch": "allow"
+      }
+    },
+    "coder": {
+      "description": "Code-writing executor (Qwen2.5-Coder-32B, dense). Use for non-trivial implementation, refactors, and edits where code quality matters.",
+      "mode": "subagent",
+      "model": "mlx-coder/mlx-community/Qwen2.5-Coder-32B-Instruct-4bit",
+      "temperature": 0.2,
+      "permission": {
+        "edit": "allow",
+        "bash": "allow"
+      }
+    },
+    "fast": {
+      "description": "Fast executor (Qwen3-30B-A3B, MoE — only 3B active params per token). Use for quick edits, file lookups, simple transformations, and bulk routine work where latency matters more than peak quality.",
+      "mode": "subagent",
+      "model": "mlx-fast/mlx-community/Qwen3-30B-A3B-Instruct-2507-4bit",
+      "temperature": 0.2,
+      "permission": {
+        "edit": "allow",
+        "bash": "allow"
+      }
+    }
+  }
+}
