@@ -8,3 +8,7 @@ dist/
 *.egg-info/
 .ruff_cache/
 .worktrees/
+.DS_Store
+.claude/
+.superpowers/
+blueprints/
