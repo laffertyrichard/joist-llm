@@ -1,0 +1,13 @@
+Write a Python function called `count_studs` that returns the number of wall studs needed for a straight wall.
+
+Signature: `count_studs(wall_length_ft: float, spacing_in: float = 16.0) -> int`
+
+Rules:
+- Studs are placed on-center at the given spacing (in inches), starting at one end of the wall.
+- Both end studs are always present (one at position 0, one at the far end).
+- If the wall length is not an exact multiple of the spacing, the final on-center stud falls short of the end, so an extra stud is added at the far end to terminate the wall.
+- Concretely: number of studs = floor(wall_length_in / spacing_in) + 1, where wall_length_in is the wall length converted to inches (1 ft = 12 in). If there is any remainder after that division, add 1 more stud for the terminating end stud.
+- A wall_length_ft of 0 has no wall: raise ValueError.
+- A wall_length_ft less than 0, or a spacing_in of 0 or less, is invalid: raise ValueError.
+
+Return ONLY the Python code, no explanation or markdown fences.

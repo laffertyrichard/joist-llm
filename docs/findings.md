@@ -284,6 +284,62 @@ Two decisive takeaways: (1) **Kimi-Linear-48B-A3B is the new fast-cleanup pick**
 
 Result files: `benchmarks/results/cleanup-suite-mlx-20260529-{101302 (gemma no-think),103344 (llama),121941 (kimi)}.json`, `reasoning-suite-mlx-20260529-{101803 (gemma no-think 4096),104250 (gemma no-think 8192),103039 (gemma think-ON),103531 (llama),122014 (kimi)}.json`. Diagnostic (thinking-budget failure): `cleanup-suite-mlx-20260529-101006.json`.
 
+### May 29 Codegen-Suite: execution-based, the first direct code-*generation* measurement (2026-05-29)
+
+The cleanup and reasoning suites measure code *judgment* and reasoning — never code *writing* (hard routing line #1). This suite closes that gap: each model is asked to write/fix/refactor Python, and its output is **executed against a hidden test battery**. Score = fraction of cases passing (pass@1, greedy `temperature=0` for reproducibility). No human grading, no LLM-judge. Harness: `benchmarks/run_codegen_mlx.py` + `benchmarks/codegen_tasks.py`; prompts `benchmarks/prompts/code_*.txt`. Every task ships a known-good reference implementation that scores 1.0 against its own battery before any model is trusted (guards against a wrong gold mis-scoring everyone), and the scorer is negative-control verified (buggy code → 0.25, naive interval-sum → 0.60, infinite loop → timeout/0.0, no-Pydantic refactor capped at 0.70).
+
+Five tasks (36 hidden cases total): `code_function` (synthesize `parse_dimension`, 7), `code_bugfix` (fix planted bugs in `calculate_takeoff`, 4), `code_refactor` (rewrite `validate_submittal` with Pydantic — behavior battery + AST check that `pydantic.BaseModel` is actually used, 7), `code_studs` (off-by-one on-center stud count, 8), `code_schedule_overlap` (inclusive interval union, 10). Run on the six candidates the proxy data flagged as possibly matching/beating Qwen3-Coder. **All no-think** (the only apples-to-apples basis vs Qwen3-Coder, which is not a thinking model); gemma-4 force-locked no-think.
+
+**Codegen-Suite leaderboard (MLX, no-think, pass@1):**
+
+| Rank | Model | Accuracy | Tests | Fully correct | tok/s | Total (s) |
+|---|---|---|---|---|---|---|
+| **1** | **gemma-4-26b-a4b-it (no-think)** | **0.971** | 35/36 | 4/5 | **~59** | 37 |
+| **1** | **Huihui-Qwen3.6-27B-abliterated (no-think)** | **0.971** | 35/36 | 4/5 | ~13 | 140 |
+| 3 | **Kimi-Linear-48B-A3B-Instruct** | **0.901** | 32/36 | 2/5 | **~72** | 20 |
+| 4 | Qwen3-Coder-30B-A3B-Instruct *(baseline)* | 0.881 | 31/36 | 2/5 | ~70 | 19 |
+| 5 | Qwen2.5-Coder-32B-Instruct *(current cleanup champ)* | 0.874 | 31/36 | 3/5 | ~11.5 | 82 |
+| 6 | Llama-3.3-70B-Instruct | 0.871 | 30/36 | 3/5 | ~5.5 | 177 |
+
+**Per-task matrix (passed/total):**
+
+| Task | Qwen2.5-Coder | Qwen3-Coder | Kimi-Linear | abliterated | gemma-4 | Llama-70B |
+|---|---|---|---|---|---|---|
+| function (parse_dimension) | 4/7 | 6/7 | 6/7 | 6/7 | 6/7 | 6/7 |
+| bugfix (calculate_takeoff) | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 | 4/4 |
+| refactor (→ Pydantic) | 5/7 | 5/7 | 6/7 | **7/7** | **7/7** | 2/7 |
+| studs (off-by-one) | 8/8 | 6/8 | 6/8 | 8/8 | 8/8 | 8/8 |
+| schedule_overlap | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 | 10/10 |
+
+**Discriminating-subset view (strip the 2 free tasks).** `bugfix` and `schedule_overlap` are aced by all six models — 14 of 36 cases are free and compress everyone toward the top. Recomputed on only the 22 discriminating cases (function + refactor + studs), the gap *widens*:
+
+| Model | Discriminating score | |
+|---|---|---|
+| gemma-4-26b-a4b (no-think) | **21/22 = 0.955** | |
+| Huihui-Qwen3.6-27B-abliterated (no-think) | **21/22 = 0.955** | |
+| Kimi-Linear-48B-A3B | 18/22 = 0.818 | |
+| Qwen3-Coder-30B *(baseline)* | 17/22 = 0.773 | |
+| Qwen2.5-Coder-32B *(cleanup champ)* | 17/22 = 0.773 | **ties baseline — does not beat Qwen3-Coder on codegen** |
+| Llama-3.3-70B | 16/22 = 0.727 | |
+
+Decisive findings:
+
+1. **gemma-4-26b-a4b (no-think) is the codegen pick — co-top accuracy at near-Qwen3-Coder speed.** It ties abliterated for #1 (0.971) but runs ~4.5× faster (59 vs 13 tok/s). This is the same model the routing guide warns to *never* run think-ON (0.214, token-cap runaway) — no-think it is excellent at code. Both it and Kimi-Linear (0.901) clearly beat the Qwen3-Coder baseline (0.881).
+2. **Cleanup rank does NOT predict codegen rank — vindicating hard routing line #1.** Qwen2.5-Coder-32B (cleanup champion, 0.965) lands *5th* on codegen (0.874); gemma-4 jumped from mid-pack cleanup (0.865) to codegen co-leader. Judgment ≠ generation, now with direct evidence.
+3. **`bugfix` and `schedule_overlap` are non-discriminating** (6/6 models perfect) — like the cleanup suite's tracks 3/4/6, these are shared skills. The spread comes entirely from `refactor`, `studs`, and one `function` case.
+4. **A shared subtle unit bug:** 5 of 6 models mis-parse `6"` (six inches) as 6 *feet* → 72.0, lumping the `"` and `'` quote chars into one unit class — a 12× construction error, the exact bug class the Apr-24 godscodex fine-tune showed (mm/inch confusion). Only the reference handles it; no local model does. **Flag for any unit-parsing codegen: verify quote/unit handling by hand.**
+5. **Qwen3-Coder and Kimi-Linear both flunk the off-by-one studs edge (6/8)** — they omit the terminating end stud on non-exact spans. abliterated, gemma-4, Qwen2.5-Coder, and Llama-70B all get it (8/8).
+6. **Llama-3.3-70B is the worst codegen pick** — slowest (~5.5 tok/s) *and* lowest accuracy (0.871), dragged down by a broken Pydantic refactor (2/7 behavior despite importing Pydantic). Confirms "not a general workhorse."
+
+**Production verdict (codegen specifically):**
+
+- **Code generation / refactor → `gemma-4-26b-a4b-it` (no-think).** Highest accuracy in the fast tier, ~59 tok/s, perfect Pydantic refactor and off-by-one handling. Promote it from "fast cleanup fallback" to the codegen pick. **Hard guard unchanged: never enable its thinking mode.**
+- **`Kimi-Linear-48B-A3B` is the throughput option** (0.901 @ ~72 tok/s) — fastest of all and still beats Qwen3-Coder; watch the off-by-one edge.
+- **`Huihui-Qwen3.6-27B-abliterated` (no-think) when accuracy is paramount and ~13 tok/s is acceptable** — ties gemma-4 but 4.5× slower; reach for it only when you also need its reasoning/abliteration.
+- **Qwen3-Coder-30B stays a fine default** but is no longer the top local codegen model — gemma-4 and Kimi both pass it.
+
+Caveats: pass@1 single-sample (temp=0) — robust to ranking flips but doesn't measure best-of-n. Tasks are small self-contained functions (synthesis, bugfix, refactor, two algorithmic) — not multi-file edits, long-context, or agentic tool-use codegen. The abliterated **think-ON** ceiling row was not run here (it already ties for #1 no-think; the one universal miss is a regex bug thinking is unlikely to fix). Result file: `benchmarks/results/codegen-suite-mlx-20260529-140024.json` (raw model output is persisted per-row from the next run onward; this run's discriminating `6"` failure was verified by re-generation diagnostic).
+
 ### 70B (original)
 
 llama3.3:70b: OOM crash — 42GB model exceeds available memory when KV cache is allocated. Cannot run on this hardware. (Note: superseded for the MLX runtime — DeepSeek-R1-Distill-Llama-70B-4bit does load and run via `mlx_lm.server`; see Reasoning-Suite Benchmark above.)
@@ -329,7 +385,7 @@ Consolidated routing recommendation across all benchmarks to date. Supersedes th
 |---|---|---|---|
 | User chat & NL queries | `qwen2.5:7b` | 629 ms TTFT, 49.7 tok/s, bare JSON — latency wins, 7B quality fine for conversational NL | `gemma3:4b` for max throughput on bulk/low-stakes |
 | Cleanup / code *judgment* (flag, classify, dedup, dead-code) | **`Kimi-Linear-48B-A3B-Instruct-4bit`** (MLX) | 0.900 @ ~62 tok/s — near-abliterated accuracy at ~5× the speed; only model with a perfect `error_audit` | `Qwen3-Coder-30B-A3B` (0.850, same speed) |
-| Code *generation* / refactor | `Qwen3-Coder-30B-A3B-Instruct-4bit` (MLX) | Purpose-built for codegen, ~62 tok/s. See caveat 1 — suites tested judgment, not generation | `Kimi-Linear` (judgment-strong, codegen untested) |
+| Code *generation* / refactor | **`gemma-4-26b-a4b-it` (MLX, no-think)** | Benchmarked directly on **small self-contained functions** (synth/bugfix/refactor/algorithmic — *not* multi-file or agentic): **0.971 pass@1** (0.955 on discriminating cases), co-top at ~59 tok/s, beats Qwen3-Coder. **Never enable its thinking mode.** Leading candidate, not settled — re-test for large/agentic codegen. | `Kimi-Linear` (0.901 @ ~72 tok/s, throughput pick) or `Qwen3-Coder-30B` (0.881) |
 | Background doc parsing / data transform (batch structured JSON) | **`Kimi-Linear-48B-A3B`** or `mistral-small:24b` | Kimi: 7/7 JSON format at ~62 tok/s — ~4× faster than mistral-small (16 tok/s) at equal compliance | `qwen2.5:32b` (cleanest JSON, slower) |
 | Hard reasoning (constraint satisfaction, chained arithmetic) | `Huihui-Qwen3.6-27B-abliterated` | Only model that solves `regex_inversion` + arithmetic. No-think (~0.76, ~40 s) interactive; think-ON (1.0) for chained arithmetic | none of the fast MoEs clear it |
 | Fast "good-enough" reasoning (no arithmetic/constraints) | `Kimi-Linear` / `gemma-4-26b-a4b` no-think | Sub-10 s, ~0.53–0.76 — stack-trace, code-path, root-cause | abliterated no-think when accuracy matters |
@@ -339,7 +395,7 @@ Consolidated routing recommendation across all benchmarks to date. Supersedes th
 **Fixed working set on 64 GB:** keep `qwen2.5:7b` (8 GB, chat, always warm) + `Kimi-Linear-48B-A3B` (27 GB) = ~35 GB; covers most day-to-day. Swap `abliterated` (27 GB) *in place of* Kimi for reasoning-heavy tasks. Never run two large models concurrently (and never three — see the 20–100× contention warning).
 
 **Hard routing lines (not preferences):**
-1. **Cleanup ≠ codegen.** The suites measure judgment, not code writing. Keep `Qwen3-Coder-30B` for generation/refactor until codegen is benchmarked directly — Kimi-Linear winning cleanup judgment does not prove better code output.
+1. **Cleanup ≠ codegen — now proven, not assumed.** The cleanup/reasoning suites measure judgment; the May 29 Codegen-Suite measures generation directly and the rankings diverge sharply (Qwen2.5-Coder: cleanup #1, codegen #5; gemma-4: cleanup mid-pack, codegen co-#1). **Codegen pick is `gemma-4-26b-a4b` (no-think), not the cleanup winner.** Still distinct workloads — keep scoring them separately.
 2. **Every fast MoE fails bare arithmetic.** Gemma-4, Kimi-Linear, and Llama-70B all miss `bid_arithmetic` answering directly. Anything touching bid math / load rollups → route to abliterated (think-ON) or expect wrong answers.
 3. **Llama-3.3-70B: not a general workhorse.** 0.885 cleanup but ~10× slower than Kimi for no gain. Only justified for long-context RAG synthesis (untested).
 4. **Guards mandatory for slow/hybrid models** (abliterated, anything think-ON): per-prompt wall-clock ceiling, treat zero-output as failure + retry (flaky cold-start is real), and **never enable Gemma-4 thinking mode** (0.214, runs away to the token cap).
