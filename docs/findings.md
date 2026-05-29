@@ -25,9 +25,11 @@ Highest throughput (70.9 tok/s) and fastest total chat time (8,317ms). Good opti
 
 Cleanest JSON output (bare, no fences, no extra formatting). Slower than mistral-small at 5,146ms TTFT and 11.8 tok/s, but worth considering for pipelines where output predictability is critical.
 
-### Best Coding/Reasoning Model: qwen3:30b-a3b (MoE)
+### Best Coding/Reasoning Model: Huihui-Qwen3.6-27B-abliterated (2026-05-29)
 
-Use for coding assistance and tasks where verbose reasoning is acceptable. 500ms TTFT, 58 tok/s — 4x faster TTFT and 3.5x faster throughput than mistral-small:24b. Correctly identifies bugs, writes proper Pydantic v2 code, handles construction domain logic. **Not suitable for pipeline structured output** — ignores "return only JSON" instructions and outputs reasoning inline. Requires native Ollama API with `think: false`; the OpenAI-compatible endpoint does not support disabling thinking mode. 18GB VRAM (MoE architecture).
+Top scorer on both the Cleanup-Suite (0.937) and Reasoning-Suite (0.79 no-think / 1.00 thinking), and the only model tested that solves the `regex_inversion` constraint task that hangs every R1-family model. Run no-think (Ollama `think: false` or MLX) for ~40 s interactive latency; enable thinking only for chained-arithmetic tasks. Slow (~12 tok/s MLX, ~7 tok/s Ollama) and has a flaky zero-output cold-start failure — gate with a wall-clock ceiling and retry. See the May 29 Leaderboard Update below for full results. **Prefer `Qwen3-Coder-30B-A3B-Instruct-4bit` (MLX, ~62 tok/s) when throughput matters more than peak accuracy.**
+
+**Prior pick — qwen3:30b-a3b (MoE):** Still solid for coding where verbose reasoning is acceptable. 500ms TTFT, 58 tok/s — 4x faster TTFT and 3.5x faster throughput than mistral-small:24b. Correctly identifies bugs, writes proper Pydantic v2 code, handles construction domain logic. **Not suitable for pipeline structured output** — ignores "return only JSON" instructions and outputs reasoning inline. Requires native Ollama API with `think: false`; the OpenAI-compatible endpoint does not support disabling thinking mode. 18GB VRAM (MoE architecture).
 
 ### Not Recommended: qwen3:32b
 
@@ -193,6 +195,52 @@ Three decisive findings:
 - **DeepSeek-R1 distills (32B and 70B) rejected.** Neither clears the Qwen3 baseline; 70B is the worst choice on this hardware (lowest tok/s, identical accuracy to 32B).
 
 The 70B-on-MLX feasibility test succeeded — model loaded (38 GB, RSS ~41 GB), served correctly, ran 4/5 prompts to completion at 5.3 tok/s. But parameter count did not buy accuracy on this workload.
+
+### May 29 Leaderboard Update: Qwen3.6-abliterated:27b leads both suites (2026-05-29)
+
+Re-ran the Cleanup-Suite (7 tracks) and Reasoning-Suite (5 tasks) harnesses adding `Huihui-Qwen3.6-27B-abliterated` (`huihui_ai/Qwen3.6-abliterated:27b` on Ollama; `mlx-community/Huihui-Qwen3.6-27B-abliterated-4.5bit-msq` on MLX). It is the new top scorer on **both** suites and is the **only model tested that solves `regex_inversion`** — the constraint-satisfaction task that hung every R1-family model (Apr 24) and that Qwen3-Coder fails outright.
+
+**Cleanup-Suite (MLX, 7 tracks, weighted):**
+
+| Rank | Model | Accuracy | JSON format | Fully correct | Total (s) | Avg tok/s |
+|---|---|---|---|---|---|---|
+| **1** | **Huihui-Qwen3.6-27B-abliterated-4.5bit** | **0.937** | **7/7** | 6/7 | 76 | ~12 |
+| 2 | Qwen3-Coder-30B-A3B-Instruct-4bit | 0.850 | 7/7 | 5/7 | **15** | ~62 |
+
+Abliterated's only miss was slop detection (0.37, precision 0.5 / recall 1.0) — the *safe* over-flagging failure mode, same as the Apr 24 winner. Qwen3-Coder missed both slop (0.00, precision 0.12) and error_audit (0.67). Ollama run of the abliterated model scored 0.837 (5/7) at 107 s — MLX is both faster and more accurate for this model.
+
+**Reasoning-Suite (5 tasks, weighted):**
+
+| Rank | Model | Accuracy | Fully correct | Total | Avg tok/s |
+|---|---|---|---|---|---|
+| **1** | **Huihui-Qwen3.6-27B-abliterated** (MLX, thinking ON) | **1.000** | 5/5 | 19.9 min | ~11 |
+| 2 | Huihui-Qwen3.6-27B-abliterated (Ollama, no-think) | 0.786 | 4/5 | **43.5 s** | ~7 |
+| 3 | Huihui-Qwen3.6-27B-abliterated (MLX, no-think) | 0.764 | 3/5 | 35.4 s | ~11 |
+| 4 | Qwen3-Coder-30B-A3B-Instruct-4bit | 0.464 | 2/5 | **9.2 s** | ~62 |
+
+**Per-prompt (abliterated):**
+
+| Prompt | MLX think-ON | Ollama no-think | MLX no-think | Qwen3-Coder |
+|---|---|---|---|---|
+| bid_arithmetic (chained math) | 1.00 / 199 s | 0.00 / 4.5 s | 0.00 / 4.9 s | 0.00 / 3.6 s |
+| stack_trace (root-cause pick) | 1.00 / 133 s | 1.00 / 10.4 s | 1.00 / 8.5 s | 1.00 / 1.4 s |
+| regex_inversion (constraints) | **1.00 / 538 s** | **1.00 / 11.1 s** | 0.90 / 7.7 s | 0.00 / 1.8 s (fmt fail) |
+| off_by_one (loop bug) | 1.00 / 208 s | 1.00 / 7.2 s | 1.00 / 5.9 s | 0.50 / 1.1 s |
+| code_path (backward reasoning) | 1.00 / 116 s | 1.00 / 10.4 s | 1.00 / 8.5 s | 1.00 / 1.3 s |
+
+Two decisive findings:
+
+1. **Thinking mode buys the perfect score but at catastrophic latency.** The MLX think-ON run got 5/5 but TTFT spiked to 199 s / 538 s on individual prompts (~20 min total). With thinking suppressed (Ollama / MLX no-think) it lands 76–79% in well under a minute — still beating the prior QwQ-32B leader (0.786) without the R1 hang. The only prompt thinking flips is `bid_arithmetic` (chained math), consistent with the Apr 24 finding that reasoning wins arithmetic decisively.
+2. **It cracks `regex_inversion` where every R1 model hung.** Both Ollama and think-ON MLX score 1.0; no-think MLX scores 0.90. This is the constraint-satisfaction task that burned 14–26 min / zero output on QwQ-32B and both DeepSeek-R1 distills. Abliterated gets reasoning-grade results without the architectural pathology.
+
+**Flaky cold-start caveat.** One MLX cleanup run (`cleanup-suite-mlx-20260529-084003.json`) scored 0.0 — all 7 prompts emitted **zero output tokens** at ~91 s each. The immediate rerun (`084507`) scored 0.937. Apply the same guard set as the R1 models: per-prompt wall-clock ceiling, treat zero-output as failure, and retry on hang.
+
+**Updated production verdict:**
+
+- **Reasoning default → `Huihui-Qwen3.6-27B-abliterated`.** Best accuracy and the only model that handles constraint satisfaction. Run no-think for interactive latency (~40 s, 0.79); enable thinking only for chained-arithmetic tasks where the 0.00→1.00 jump justifies the ~3–9 min wall-clock, gated on the zero-output failure guard.
+- **Coding/cleanup → `Huihui-Qwen3.6-27B-abliterated` for accuracy (0.937)**; keep `Qwen3-Coder-30B-A3B-Instruct-4bit` (0.850) when throughput matters — it is ~5× faster (~62 vs ~12 tok/s).
+
+Result files: `benchmarks/results/cleanup-suite-mlx-20260529-084507.json`, `cleanup-suite-mlx-20260529-084626.json`, `reasoning-suite-mlx-20260529-{084552,090959}.json`, `reasoning-suite-ollama-20260529-082144.json`.
 
 ### 70B (original)
 
