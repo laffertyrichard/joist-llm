@@ -4,6 +4,7 @@ __pycache__/
 .env
 benchmarks/results/*.json
 benchmarks/results/*.csv
+benchmarks/results/mlx-server-logs/
 dist/
 *.egg-info/
 .ruff_cache/
