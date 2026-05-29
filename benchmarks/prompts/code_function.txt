@@ -1,0 +1,3 @@
+Write a Python function called `parse_dimension` that takes a string like "12'-6\"", "12ft 6in", "12.5'", or "150mm" and returns the value in inches as a float. Handle feet-inches, decimal feet, inches only, and millimeters. Raise ValueError for unparseable input.
+
+Return ONLY the Python code, no explanation or markdown fences.

@@ -1,0 +1,25 @@
+The function below is supposed to compute the number of joists needed to span a distance, with joists placed at BOTH endpoints and at the given on-center spacing. It has a subtle off-by-one bug. Find it.
+
+CODE (line numbers shown in `|` prefix):
+```
+ 1| import math
+ 2|
+ 3| def joist_count(span_ft: float, spacing_in: float = 16.0) -> int:
+ 4|     """Number of joists for a span, joists at both endpoints, given on-center spacing."""
+ 5|     span_in = span_ft * 12.0
+ 6|     spaces = math.ceil(span_in / spacing_in)
+ 7|     return spaces
+```
+
+CHECK CASE:
+- For a 12 ft span at 16 in on-center, joists sit at 0, 16, 32, 48, 64, 80, 96, 112, 128, 144 inches. That's 10 joists over 9 full spacings. The function currently returns 9.
+
+Identify:
+  1. Which line contains the bug. Give a single line number (not a range).
+  2. The corrected line of Python code (the replacement for the buggy line, preserving indentation).
+
+Return ONLY a single JSON object. No markdown, no code fences, no commentary. The JSON must match exactly:
+{
+  "bug_line": <integer line number>,
+  "fix": "<the replacement line of Python, with leading spaces preserved>"
+}

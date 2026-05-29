@@ -1,0 +1,25 @@
+Write a single Python regex that parses dimension strings from construction bids. The regex must match every valid form and reject every invalid form below. You only need to get the PATTERN right — no `re.compile`, no flags, just the raw pattern string. It will be tested with `re.fullmatch(pattern, s)` against every test case.
+
+MUST MATCH (all six must `fullmatch`):
+  1. `12'-6"`       — feet-dash-inches shorthand
+  2. `12ft 6in`     — feet/inches with `ft` / `in` and a space
+  3. `150mm`        — millimeters, no space
+  4. `2.5m`         — meters with a decimal
+  5. `48"`          — inches only
+  6. `3'`           — feet only
+
+MUST REJECT (all four must FAIL to `fullmatch`):
+  7. `12 feet 6`    — word "feet" not supported, and no inch unit
+  8. `mm150`        — unit before number
+  9. `1,200mm`      — comma separator not supported
+  10. `5'-`         — trailing dash with no inches
+
+Return ONLY a single JSON object. No markdown, no code fences, no commentary. The JSON must match exactly:
+{
+  "regex": "<raw regex pattern as a string>"
+}
+
+Notes:
+- Do NOT wrap the pattern in quotes or add `r"..."` — just the pattern itself as a JSON string value. The scorer will apply `re.fullmatch` directly.
+- Use only standard Python `re` syntax (no PCRE lookbehinds that Python doesn't support).
+- Do NOT anchor with `^` / `$` — `fullmatch` anchors implicitly.

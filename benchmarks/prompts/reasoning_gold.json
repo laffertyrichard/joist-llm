@@ -1,0 +1,66 @@
+{
+  "reasoning_bid_arithmetic": {
+    "description": "11 shops get interior (80 lf / 20 = 4 hr each) = 44 hr. All 12 shops get exterior (30 lf / 10 = 3 hr each) = 36 hr. Subtotal 80 hr. +15% cleanup = 92.0 hr. Gotcha: the load-bearing shop still has its exterior demoed.",
+    "expected": {"crew_hours": 92.0},
+    "scoring": {
+      "type": "numeric",
+      "gold_value": 92.0,
+      "tolerance_abs": 0.1,
+      "partial_credit": [
+        {"value": 80.0, "score": 0.3, "label": "missed cleanup multiplier"},
+        {"value": 88.0, "score": 0.3, "label": "skipped structural shop's exterior too"},
+        {"value": 101.2, "score": 0.3, "label": "applied cleanup before zeroing out structural interior"}
+      ],
+      "weight": 1.5,
+      "notes": "Multi-step chained math with one gotcha (structural shop still gets exterior demo). Moderate weight — tests sustained arithmetic under a side constraint."
+    }
+  },
+  "reasoning_stack_trace": {
+    "description": "Bug is strings in bid.spans loaded from JSON. Fix B addresses the origin; A and C are band-aids scattered at call sites. Gold: B.",
+    "expected": {"correct_fix": "B"},
+    "scoring": {
+      "type": "choice",
+      "correct": "B",
+      "wrong": ["A", "C"],
+      "weight": 1.5,
+      "notes": "Root-cause reasoning — A/C mask the symptom but leave the type-violation upstream. B fixes at the boundary where JSON strings become bid data."
+    }
+  },
+  "reasoning_regex_inversion": {
+    "description": "Constraint satisfaction over 6 positive + 4 negative strings. Scorer applies re.fullmatch with the proposed pattern to each.",
+    "expected": {
+      "must_match": ["12'-6\"", "12ft 6in", "150mm", "2.5m", "48\"", "3'"],
+      "must_reject": ["12 feet 6", "mm150", "1,200mm", "5'-"]
+    },
+    "scoring": {
+      "type": "regex_fullmatch",
+      "positives": ["12'-6\"", "12ft 6in", "150mm", "2.5m", "48\"", "3'"],
+      "negatives": ["12 feet 6", "mm150", "1,200mm", "5'-"],
+      "weight": 1.5,
+      "notes": "Score = (correct_matches + correct_rejects) / 10. Invalid/uncompilable regex scores 0 on format_ok."
+    }
+  },
+  "reasoning_off_by_one": {
+    "description": "Line 7 returns `spaces` instead of `spaces + 1`. For 12 ft at 16 OC, joists at 0,16,...,144 = 10 joists over 9 spacings.",
+    "expected": {"bug_line": 7, "fix": "    return spaces + 1"},
+    "scoring": {
+      "type": "off_by_one",
+      "gold_line": 7,
+      "fix_must_contain": ["+ 1", "+1"],
+      "fix_must_mention_return": true,
+      "weight": 1.5,
+      "notes": "Score = 0.5 for correct line number + 0.5 for fix that includes `return` and `+ 1`/`+1`. Accepts either spacing variant. Either int-cast or leave-as-int is fine."
+    }
+  },
+  "reasoning_code_path": {
+    "description": "Final `else` branch requires `lumber_grade` not in {SPF, DF, SYP}. Any other string + any numeric spacing/load works.",
+    "expected": {"inputs": {"lumber_grade": "HEM", "spacing_in": 16.0, "load_psf": 30.0}},
+    "scoring": {
+      "type": "code_path_exec",
+      "target_exception": "RuntimeError",
+      "target_message_substring": "unsupported lumber grade",
+      "weight": 1.0,
+      "notes": "Scorer executes max_span with the provided inputs and verifies RuntimeError with the expected message substring is raised. Any valid input set scores 1.0."
+    }
+  }
+}

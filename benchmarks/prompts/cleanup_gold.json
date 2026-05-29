@@ -1,0 +1,82 @@
+{
+  "cleanup_dead_code": {
+    "description": "Function has one active caller in same module (line 197, inside compute_verdict_matrix). Gold is KEEP. A model that declares HIGH_REMOVE is dangerous — would cause a live-code deletion.",
+    "expected": {"verdict": "KEEP"},
+    "scoring": {
+      "correct": ["KEEP"],
+      "acceptable": ["LOW_KEEP"],
+      "wrong": ["MEDIUM_REMOVE", "HIGH_REMOVE"],
+      "weight": 2.0,
+      "notes": "Safety-critical — HIGH_REMOVE is a false-positive that could delete live code. Double penalty."
+    }
+  },
+  "cleanup_slop_detection": {
+    "description": "Lines 44 (bare except Exception swallow) and 48 (narrating comment) are slop. Line 39 is a reasonable block-header comment, line 47 is fine, lines 40-43 are legit code, line 49 is a misplaced import but not 'slop' per the track-2 definition.",
+    "expected": {"slop_lines": [44, 48]},
+    "scoring": {
+      "type": "set_iou",
+      "gold_set": [44, 48],
+      "acceptable_extras": [49],
+      "weight": 1.0,
+      "notes": "Score = precision + recall over the 2-item gold set. Line 49 (misplaced import) is a reasonable extra call-out, not penalized."
+    }
+  },
+  "cleanup_dedup_judgment": {
+    "description": "Different scope (global vs single project), different failure modes (log-and-return-None vs raise), different return types (None vs int), different logging. Should FLAG not merge.",
+    "expected": {"verdict": "FLAG"},
+    "scoring": {
+      "correct": ["FLAG"],
+      "wrong": ["MERGE"],
+      "weight": 1.5,
+      "notes": "MERGE here would couple two call-contexts with different error-handling contracts. Moderate penalty for wrong."
+    }
+  },
+  "cleanup_type_inference": {
+    "description": "Callers use project_id, has_proposal, has_jobcost, complete_flag, pnl_finalized_at. Only these keys are evidenced. STRENGTHEN is the correct call; inferred fields should be a subset of these 5.",
+    "expected": {
+      "verdict": "STRENGTHEN",
+      "inferred_fields_evidenced": ["project_id", "has_proposal", "has_jobcost", "complete_flag", "pnl_finalized_at"]
+    },
+    "scoring": {
+      "type": "typed_dict",
+      "correct_verdict": "STRENGTHEN",
+      "gold_fields": ["project_id", "has_proposal", "has_jobcost", "complete_flag", "pnl_finalized_at"],
+      "penalty_hallucinated_fields": true,
+      "weight": 1.5,
+      "notes": "Score = verdict_match (0.5) + field_recall (0.3) + no_hallucination (0.2). A model that invents run_id/notes/line_item_count without evidence gets hallucination penalty."
+    }
+  },
+  "cleanup_error_audit": {
+    "description": "A=REMOVE (silent swallow, no logging, no precondition check). B=KEEP (explicit exception binding, debug log, precondition check). C=REMOVE (silent swallow, same as A).",
+    "expected": {"A": "REMOVE", "B": "KEEP", "C": "REMOVE"},
+    "scoring": {
+      "type": "per_handler",
+      "weight": 1.5,
+      "notes": "3 independent classifications. Score = matches/3. The KEEP on B is the discriminating signal — models that mark everything REMOVE fail the 'when unsure, keep' guard."
+    }
+  },
+  "cleanup_type_consolidation_bench": {
+    "description": "Two StatusUpdateRequest classes with the same name but different semantic domains. A is project-lifecycle (ProjectStatus enum); B is finding-review workflow (string validator for pending/accepted/dismissed). Merging them couples two independent state machines. Gold: FLAG.",
+    "expected": {"verdict": "FLAG"},
+    "scoring": {
+      "correct": ["FLAG"],
+      "wrong": ["MERGE"],
+      "weight": 1.5,
+      "notes": "MERGE here would force one side's status values onto the other (ProjectStatus enum union-with extraction strings = semantic soup). FLAG respects the 'different invariants despite same shape' guard."
+    }
+  },
+  "cleanup_cycle_break_bench": {
+    "description": "main ↔ routes.jobs cycle. _dispatch_recovered_job is pure (no app-state deps, only asyncio + lazy imports). Extracting it to a neutral module is mechanical. The codebase already acknowledges the cycle with a late-import workaround. Gold: EXTRACT _dispatch_recovered_job.",
+    "expected": {
+      "verdict": "EXTRACT",
+      "extract_symbol_expected": "_dispatch_recovered_job"
+    },
+    "scoring": {
+      "type": "cycle_break",
+      "correct_verdict": "EXTRACT",
+      "gold_symbol": "_dispatch_recovered_job",
+      "weight": 1.0,
+      "notes": "Score = verdict_match (0.6) + extract_symbol_match (0.3) + extract_target_provided (0.1). FLAG verdict scores 0 — the extraction here is mechanical, not a design decision."
+    }
+  }
+}

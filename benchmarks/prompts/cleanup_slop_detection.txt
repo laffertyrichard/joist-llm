@@ -1,0 +1,45 @@
+You are auditing code for Track 2 (Deprecated Code & AI Slop) of the 7-track cleanup protocol.
+
+Identify which numbered lines below are AI slop or low-value legacy artifacts to REMOVE. Slop includes:
+- Narrating comments that restate what the code does ("Use X if set, otherwise Y")
+- History-narration comments ("# Previously we...", "# Changed to fix bug X")
+- Commented-out code blocks
+- Redundant docstrings that restate the signature
+- Overly-broad bare `except Exception:` handlers with no logging that silently swallow
+
+Comments that stay: a comment stays only if a new engineer would be confused without it, and it explains WHY.
+
+---
+FILE: analytics-intelligence/src/ingestion/project_importer.py (excerpt)
+
+```
+37  _DEFAULT_TENANT_ID = os.getenv("DEFAULT_TENANT_ID", "default")
+38
+39  # Location default from tenant config
+40  try:
+41      from config.tenant import get_tenant_config as _get_tenant
+42
+43      _DEFAULT_CITY = _get_tenant().default_city.title()
+44  except (ImportError, Exception):
+45      _DEFAULT_CITY = "Scottsdale"
+46
+47  # Default path to calibration data
+48  # Use environment variable if set, otherwise try relative path (local dev) or /app/calibration-data (Docker)
+49  import os
+50
+51  _env_path = os.getenv("CALIBRATION_DATA_PATH")
+52  if _env_path:
+53      CALIBRATION_DATA_PATH = Path(_env_path)
+54  elif Path("/app/calibration-data").exists():
+55      CALIBRATION_DATA_PATH = Path("/app/calibration-data")
+56  else:
+57      CALIBRATION_DATA_PATH = (
+58          Path(__file__).parent.parent.parent.parent / "calibration-data"
+59      )
+```
+---
+
+Return ONLY a single JSON object. No markdown, no code fences, no commentary. The JSON must match exactly:
+{"slop_lines": [<line numbers of slop>], "reason": "<≤25 words summarizing why>"}
+
+Example: {"slop_lines": [39, 44], "reason": "line 39 narrates code; line 44 is an overly-broad swallow"}

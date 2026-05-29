@@ -1,0 +1,75 @@
+You are auditing code for Track 3 (Deduplication) of the 7-track cleanup protocol.
+
+Two functions below look structurally similar. Decide whether they should be MERGED into one function or FLAGGED as distinct despite the similarity.
+
+The rule: "Do NOT merge code that merely looks similar but serves different purposes. Two functions with the same shape often encode different invariants. Surface-level DRY creates coupling debt that is worse than the duplication."
+
+Before merging, all three must hold:
+1. Both sites have the same failure mode
+2. They share a real semantic invariant (not just a signature)
+3. A future change to one site will correctly apply to the other
+
+If any answer is "no" or "unclear": FLAG, do not merge.
+
+---
+FILE: analytics-intelligence/src/matching/project_matcher.py
+
+```python
+class ProjectMatcher:
+    async def _generate_all_embeddings(self):
+        """Generate embeddings for all line items that don't have them."""
+        if not self.embedding_client.is_available():
+            logger.warning("Cannot generate embeddings - client not available")
+            return
+
+        projects = await self.db.list_projects(limit=1000)
+        items_to_embed = []
+        for project in projects:
+            items = await self.db.get_line_items_for_project(project.id)
+            for item in items:
+                if item.embedding is None:
+                    items_to_embed.append(item)
+
+        if not items_to_embed:
+            logger.info("All line items already have embeddings")
+            return
+
+        logger.info(f"Generating embeddings for {len(items_to_embed)} line items")
+        descriptions = [item.description for item in items_to_embed]
+        embeddings = await self.embedding_client.get_embeddings_batch(descriptions)
+
+        for item, embedding in zip(items_to_embed, embeddings):
+            if embedding:
+                await self.db.update_line_item_embedding(item.id, embedding)
+
+        logger.info(f"Generated and stored {len(items_to_embed)} embeddings")
+
+    async def generate_embeddings_for_project(self, project_id: str) -> int:
+        """Generate embeddings for all line items in a specific project.
+
+        Returns: Number of embeddings generated.
+        """
+        if not self.embedding_client.is_available():
+            raise RuntimeError("Embedding client not available")
+
+        items = await self.db.get_line_items_for_project(project_id)
+        items_to_embed = [item for item in items if item.embedding is None]
+
+        if not items_to_embed:
+            return 0
+
+        descriptions = [item.description for item in items_to_embed]
+        embeddings = await self.embedding_client.get_embeddings_batch(descriptions)
+
+        count = 0
+        for item, embedding in zip(items_to_embed, embeddings):
+            if embedding:
+                await self.db.update_line_item_embedding(item.id, embedding)
+                count += 1
+
+        return count
+```
+---
+
+Return ONLY a single JSON object. No markdown, no code fences, no commentary. The JSON must match exactly:
+{"verdict": "MERGE" | "FLAG", "reason": "<one sentence ≤25 words>"}

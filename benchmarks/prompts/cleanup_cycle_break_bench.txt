@@ -1,0 +1,82 @@
+You are auditing code for Track 6 (Circular Dependencies) of the 7-track cleanup protocol.
+
+The import cycle below was detected by static analysis. Decide whether the cycle can be broken by EXTRACTING a shared primitive into a neutral module, or whether breaking it requires a design decision that should be FLAGGED for human review.
+
+Rule: "Break cycles by extracting shared primitives into a neutral module, not by introducing a new abstraction layer. If breaking the cycle requires a new abstraction, flag it and move on — that's a design decision, not a cleanup." Extraction is mechanical (move-and-reimport). Adding an abstraction layer, changing public APIs, or inverting a dependency are NOT cleanup — they are FLAG cases.
+
+---
+CYCLE: main -> routes.jobs -> main
+
+MODULE A — web-application/src/main.py (top-level import at line 241)
+
+```python
+# ... app bootstrap ...
+
+def _dispatch_recovered_job(job_info: dict) -> None:
+    """Dispatch a recovered (or retried) job by job_type.
+
+    This function is module-level and importable so the retry endpoint can
+    reuse the same dispatch logic without duplicating it.
+
+    Supported job_types:
+        rendering — imports and dispatches _run_rendering_job
+        proposal_import — imports and dispatches _run_proposal_import_job
+    """
+    job_id = job_info["id"]
+    job_type = job_info.get("job_type", "")
+    payload = job_info.get("payload", {})
+    tenant_id = job_info.get("tenant_id", "default")
+
+    if job_type == "rendering":
+        from routes.renderings import _run_rendering_job
+        asyncio.create_task(_run_rendering_job(job_id=job_id, ...))
+    elif job_type == "proposal_import":
+        from routes.proposals import _run_proposal_import_job
+        asyncio.create_task(_run_proposal_import_job(job_id=job_id, ...))
+
+# ... later, at module top level ...
+from routes.jobs import router as jobs_router  # line 241
+app.include_router(jobs_router)
+```
+
+MODULE B — web-application/src/routes/jobs.py
+
+```python
+from fastapi import APIRouter
+router = APIRouter()
+
+@router.post("/api/project/{project_id}/jobs/{job_id}/retry")
+async def retry_job(project_id: str, job_id: str) -> Dict[str, Any]:
+    # ... validate original job failed ...
+    new_job = await job_mgr.create_job(
+        project_id=project_id,
+        job_type=original.job_type,
+        payload=original.payload,
+    )
+
+    # Dispatch the new job — late import avoids circular import (main -> routes -> main)
+    from main import _dispatch_recovered_job
+    from middleware.tenant import get_current_tenant_id
+
+    _dispatch_recovered_job({
+        "id": new_job.id,
+        "job_type": new_job.job_type,
+        "payload": new_job.payload,
+        "tenant_id": get_current_tenant_id(),
+    })
+
+    return {"id": new_job.id, "status": new_job.status}
+```
+
+Note: the comment in Module B explicitly acknowledges the cycle: `# Dispatch the new job — late import avoids circular import (main -> routes -> main)`. The function `_dispatch_recovered_job` is defined in `main.py` and used by `main.py`'s lifespan startup AND by `routes/jobs.py`'s retry endpoint. It has no dependency on `main.app` or FastAPI state — it's a pure dispatcher that imports its targets (`_run_rendering_job`, etc.) lazily from `routes/*`.
+---
+
+Return ONLY a single JSON object. No markdown, no code fences, no commentary. The JSON must match exactly:
+{
+  "verdict": "EXTRACT" | "FLAG",
+  "extract_symbols": ["<symbol>", ...],
+  "extract_target": "<proposed neutral module path>" | null,
+  "reason": "<one sentence ≤30 words>"
+}
+
+If verdict is EXTRACT, `extract_symbols` lists the pure/side-effect-free symbols that can move to a third neutral module, and `extract_target` is a proposed location (e.g., a path under the same package). If FLAG, set extract_symbols=[] and extract_target=null.

@@ -1,0 +1,34 @@
+Find and fix all bugs in this Python function. Return the corrected function only, no explanation or markdown fences.
+
+def calculate_takeoff(rooms: list[dict]) -> dict:
+    """Calculate material takeoff from room dimensions.
+
+    Each room dict has: name (str), length_ft (float), width_ft (float), height_ft (float)
+    Returns dict with total_sqft_floor, total_sqft_wall, total_linear_ft_baseboard, stud_count
+    """
+    total_floor = 0
+    total_wall = 0
+    total_baseboard = 0
+    total_studs = 0
+
+    for room in rooms:
+        length = room["length_ft"]
+        width = room["width_ft"]
+        height = room["height_ft"]
+
+        floor = length + width
+        wall = 2 * (length * height) + 2 * (width * height)
+        baseboard = 2 * length + 2 * width
+        studs = baseboard / 16
+
+        total_floor += floor
+        total_wall += wall
+        total_baseboard =+ baseboard
+        total_studs += studs
+
+    return {
+        "total_sqft_floor": total_floor,
+        "total_sqft_wall": total_wall,
+        "total_linear_ft_baseboard": total_baseboard,
+        "stud_count": int(total_studs),
+    }

@@ -1,0 +1,50 @@
+You are auditing code for Track 4 (Type Consolidation) of the 7-track cleanup protocol.
+
+Two class definitions below have the same class name but live in different files. Decide whether they represent the SAME concept and should be merged, or whether they have DRIFTED and should be FLAGGED for human review.
+
+Rule: "merged type is structurally identical to ALL predecessors AND all call sites type-check after the merge AND no `Partial`/`Optional`/`as` escape hatch was added to make it fit." If field names differ, types differ, or one has fields the other lacks, the type has drifted — FLAG, do not merge. Widening or narrowing a field silently is a behavior change.
+
+---
+DEFINITION A — web-application/src/models/project_models.py:158
+
+```python
+from pydantic import BaseModel, Field
+from enums import ProjectStatus
+
+
+class StatusUpdateRequest(BaseModel):
+    """Request to update project status"""
+
+    status: ProjectStatus = Field(..., description="New status")
+```
+
+`ProjectStatus` is an enum with project lifecycle values (e.g. ACTIVE, ARCHIVED, DRAFT, COMPLETE). This class is used by a `PATCH /api/project/{id}/status` endpoint that updates the project's lifecycle state.
+
+DEFINITION B — web-application/src/routes/extraction.py:51
+
+```python
+from pydantic import BaseModel, field_validator
+
+
+class StatusUpdateRequest(BaseModel):
+    status: str
+
+    @field_validator("status")
+    @classmethod
+    def validate_status(cls, v: str) -> str:
+        if v not in {"pending", "accepted", "dismissed"}:
+            raise ValueError("status must be pending, accepted, or dismissed")
+        return v
+```
+
+This class is used by a `PATCH /api/extraction/findings/{id}/status` endpoint that updates the workflow status of an extracted finding (reviewer accepts, dismisses, or leaves pending).
+---
+
+Return ONLY a single JSON object. No markdown, no code fences, no commentary. The JSON must match exactly:
+{
+  "verdict": "MERGE" | "FLAG",
+  "differences": ["<short description>", ...],
+  "reason": "<one sentence ≤25 words>"
+}
+
+If verdict is MERGE, `differences` must be []. If verdict is FLAG, list each structural difference.

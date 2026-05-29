@@ -1,0 +1,39 @@
+Explain what this function does, identify any issues, and suggest improvements. Return JSON with: "purpose" (string, 1-2 sentences), "issues" (array of strings), "improvements" (array of strings).
+
+def schedule_critical_path(tasks):
+    topo = []
+    visited = set()
+    temp = set()
+    adj = {t["id"]: t.get("deps", []) for t in tasks}
+    dur = {t["id"]: t["duration_days"] for t in tasks}
+
+    def dfs(n):
+        if n in temp:
+            raise ValueError("cycle")
+        if n in visited:
+            return
+        temp.add(n)
+        for d in adj.get(n, []):
+            dfs(d)
+        temp.remove(n)
+        visited.add(n)
+        topo.append(n)
+
+    for t in tasks:
+        dfs(t["id"])
+
+    es = {n: 0 for n in topo}
+    for n in reversed(topo):
+        for dep in adj[n]:
+            es[n] = max(es[n], es[dep] + dur[dep])
+
+    total = max(es[n] + dur[n] for n in topo)
+    lf = {n: total for n in topo}
+    for n in topo:
+        for dep in adj[n]:
+            lf[dep] = min(lf[dep], lf[n] - dur[n])
+
+    return [{"id": n, "early_start": es[n], "late_finish": lf[n],
+             "slack": lf[n] - dur[n] - es[n]} for n in reversed(topo)]
+
+Return ONLY valid JSON, no other text.

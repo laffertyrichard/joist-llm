@@ -1,0 +1,53 @@
+You are auditing code for Track 7 (Error Handling Cleanup) of the 7-track cleanup protocol.
+
+For each numbered handler below, classify as REMOVE or KEEP:
+- REMOVE: silently swallows errors (empty catch or log-nothing), falls back to defaults that mask real failures, or log-and-rethrow (let it propagate, log once at the boundary)
+- KEEP: serves a real boundary — recovery with documented fallback semantic, resource cleanup, user-facing error translation, OR explicit best-effort with WHY-comment
+
+When unsure whether a swallow is intentional: KEEP + flag. Un-swallowing a deliberate best-effort call can turn a healthy warning into a production crash.
+
+---
+FILE: analytics-intelligence/src/database/historical_projects.py (excerpt)
+
+```python
+# Handler A (lines 270-278)
+for col_sql in [
+    "ALTER TABLE project_line_items ADD COLUMN client_price REAL",
+    "ALTER TABLE project_line_items ADD COLUMN original_budget_amount REAL",
+    "ALTER TABLE historical_projects ADD COLUMN client_price_total REAL DEFAULT 0",
+]:
+    try:
+        cursor.execute(col_sql)
+    except sqlite3.OperationalError:
+        pass  # Column already exists
+
+# Handler B (lines 283-294)
+for table_name in ("project_line_items", "calibration_factors"):
+    cursor.execute(f"PRAGMA table_info({table_name})")
+    table_columns = {row[1] for row in cursor.fetchall()}
+    if "tenant_id" not in table_columns:
+        try:
+            cursor.execute(
+                f"ALTER TABLE {table_name} ADD COLUMN tenant_id TEXT NOT NULL DEFAULT '{_DEFAULT_TENANT_ID}'"
+            )
+            logger.info(f"Added tenant_id column to {table_name} table")
+        except sqlite3.OperationalError as e:
+            logger.debug(f"tenant_id may already exist on {table_name}: {e}")
+
+# Handler C (lines 297-301)
+try:
+    cursor.execute(
+        "ALTER TABLE historical_projects ADD COLUMN canonical_project_id TEXT"
+    )
+except sqlite3.OperationalError:
+    pass  # Column already exists
+```
+---
+
+Return ONLY a single JSON object. No markdown, no code fences, no commentary. The JSON must match exactly:
+{
+  "A": "REMOVE" | "KEEP",
+  "B": "REMOVE" | "KEEP",
+  "C": "REMOVE" | "KEEP",
+  "reason": "<one sentence ≤30 words covering the pattern difference>"
+}

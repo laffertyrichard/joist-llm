@@ -1,0 +1,68 @@
+You are auditing code for Track 5 (Type Strengthening) of the 7-track cleanup protocol.
+
+The function below returns `list[dict[str, Any]]`. Inspect the call sites — if the correct type is derivable from concrete usage, propose a TypedDict. If the correct type is NOT derivable, return FLAG — do NOT invent fields that aren't evidenced by callers.
+
+Rule: "If a fix requires adding a cast (`as T`, `cast(T, ...)`) to make typecheck pass, revert it — the cast means the type was wrong." And: if you cannot see the full schema from callers, FLAG the site rather than guessing.
+
+---
+DEFINITION — analytics-intelligence/src/eda/queries.py:
+
+```python
+import sqlite3
+from typing import Any
+
+
+def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
+    return {k: row[k] for k in row.keys()}
+
+
+def load_projects(conn: sqlite3.Connection, run_id: str) -> list[dict[str, Any]]:
+    """Return all paired_projects rows for run_id sorted by project_id."""
+    conn.row_factory = sqlite3.Row
+    cur = conn.execute(
+        "SELECT * FROM paired_projects WHERE run_id = ? ORDER BY project_id",
+        (run_id,),
+    )
+    return [_row_to_dict(r) for r in cur.fetchall()]
+```
+
+CALL SITE 1 — analytics-intelligence/src/eda/generate.py:
+```python
+projects = load_projects(conn, run_id)
+for p in projects:
+    pid = p["project_id"]
+    has_proposal = p.get("has_proposal", 0)
+    has_jobcost = p.get("has_jobcost", 0)
+```
+
+CALL SITE 2 — analytics-intelligence/src/eda/stats.py:
+```python
+def compute_verdict_matrix(
+    items: list[dict[str, Any]],
+    projects: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    for p in projects:
+        pid = p.get("project_id")
+        flag = p.get("complete_flag")
+        finalized = p.get("pnl_finalized_at")
+```
+
+SCHEMA (from paired_projects table DDL, for reference only — do NOT include fields callers don't use):
+```
+CREATE TABLE paired_projects (
+  project_id TEXT, project_name TEXT, proposal_title TEXT,
+  ingested_at TEXT, line_item_count INTEGER,
+  has_proposal INTEGER, has_jobcost INTEGER, complete_flag INTEGER,
+  pnl_finalized_at TEXT, run_id TEXT, notes TEXT
+);
+```
+---
+
+Return ONLY a single JSON object. No markdown, no code fences, no commentary. The JSON must match exactly:
+{
+  "verdict": "STRENGTHEN" | "FLAG",
+  "inferred_fields": ["field_name", ...],
+  "reason": "<one sentence ≤25 words>"
+}
+
+If verdict is FLAG, `inferred_fields` should be []. If verdict is STRENGTHEN, `inferred_fields` is the list of keys observed in call sites.

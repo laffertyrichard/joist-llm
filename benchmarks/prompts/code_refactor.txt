@@ -1,0 +1,23 @@
+Refactor this code to use Pydantic models instead of raw dicts. Keep the same behavior. Return ONLY the Python code, no explanation or markdown fences.
+
+from typing import Any
+
+def validate_submittal(data: dict[str, Any]) -> dict[str, Any]:
+    errors = []
+    if "project_name" not in data or not isinstance(data["project_name"], str) or len(data["project_name"]) == 0:
+        errors.append("project_name is required")
+    if "submitter" not in data or not isinstance(data["submitter"], str):
+        errors.append("submitter is required")
+    if "items" not in data or not isinstance(data["items"], list) or len(data["items"]) == 0:
+        errors.append("at least one item is required")
+    else:
+        for i, item in enumerate(data["items"]):
+            if "product" not in item or not isinstance(item["product"], str):
+                errors.append(f"item {i}: product is required")
+            if "quantity" not in item or not isinstance(item["quantity"], (int, float)) or item["quantity"] <= 0:
+                errors.append(f"item {i}: quantity must be positive number")
+            if "unit" not in item or item["unit"] not in ("ea", "lf", "sf", "cy", "ton", "bag"):
+                errors.append(f"item {i}: unit must be one of ea, lf, sf, cy, ton, bag")
+    if errors:
+        return {"valid": False, "errors": errors}
+    return {"valid": True, "data": data}

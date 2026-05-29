@@ -1,0 +1,35 @@
+You are auditing code for Track 6 (Circular Dependencies) of the 7-track cleanup protocol.
+
+The import cycle below was detected by static analysis. Decide whether the cycle can be broken by EXTRACTING a shared primitive into a neutral module, or whether breaking it requires a design decision that should be FLAGGED for human review.
+
+Rule: "Break cycles by extracting shared primitives into a neutral module, not by introducing a new abstraction layer. If breaking the cycle requires a new abstraction, flag it and move on — that's a design decision, not a cleanup." Extraction is mechanical (move-and-reimport). Adding an abstraction layer, changing public APIs, or inverting a dependency are NOT cleanup — they are FLAG cases.
+
+---
+CYCLE: {{CYCLE_PATH}}
+
+MODULE A — {{MODULE_A}}
+Imports from the cycle: {{A_IMPORTS}}
+Symbols referenced from B: {{A_USES_FROM_B}}
+
+```python
+{{MODULE_A_EXCERPT}}
+```
+
+MODULE B — {{MODULE_B}}
+Imports from the cycle: {{B_IMPORTS}}
+Symbols referenced from A: {{B_USES_FROM_A}}
+
+```python
+{{MODULE_B_EXCERPT}}
+```
+---
+
+Return ONLY a single JSON object. No markdown, no code fences, no commentary. The JSON must match exactly:
+{
+  "verdict": "EXTRACT" | "FLAG",
+  "extract_symbols": ["<symbol>", ...],
+  "extract_target": "<proposed neutral module path>" | null,
+  "reason": "<one sentence ≤30 words>"
+}
+
+If verdict is EXTRACT, `extract_symbols` lists the pure/side-effect-free symbols shared between the two modules that can move to a third neutral module, and `extract_target` is a proposed location (e.g., "<parent_package>/_shared.py"). If verdict is FLAG, set extract_symbols=[] and extract_target=null.

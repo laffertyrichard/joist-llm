@@ -1,0 +1,19 @@
+You are estimating total crew-hours for a strip-mall demolition bid. Work through the math carefully — this is a chained computation with a gotcha.
+
+GIVEN:
+- The strip mall has 12 shop units.
+- Each shop has:
+  - Interior walls averaging 80 linear feet
+  - Exterior storefront averaging 30 linear feet
+- Crew demolition rates (already averaged per crew, not per worker):
+  - Interior walls: 20 linear feet per crew-hour
+  - Exterior storefront: 10 linear feet per crew-hour (slower due to steel framing)
+- One of the 12 shops is load-bearing and must remain structurally intact. For that shop, the interior walls are NOT demoed, but the exterior storefront IS still demoed (the storefront sits outside the load-bearing wall).
+- After demolition is complete, site cleanup adds 15% on top of the demo subtotal.
+
+COMPUTE the total crew-hours required.
+
+Return ONLY a single JSON object. No markdown, no code fences, no commentary, no units. The JSON must match exactly:
+{
+  "crew_hours": <number>
+}

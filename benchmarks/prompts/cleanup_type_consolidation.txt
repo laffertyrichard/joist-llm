@@ -1,0 +1,28 @@
+You are auditing code for Track 4 (Type Consolidation) of the 7-track cleanup protocol.
+
+Two class definitions below have the same or similar class name but live in different files. Decide whether they represent the SAME concept and should be merged, or whether they have DRIFTED and should be FLAGGED for human review.
+
+Rule: "merged type is structurally identical to ALL predecessors AND all call sites type-check after the merge AND no `Partial`/`Optional`/`as` escape hatch was added to make it fit." If field names differ, types differ, or one has fields the other lacks, the type has drifted — FLAG, do not merge. Widening or narrowing a field silently is a behavior change.
+
+---
+DEFINITION A — {{FILE_A}}
+
+```python
+{{CLASS_A}}
+```
+
+DEFINITION B — {{FILE_B}}
+
+```python
+{{CLASS_B}}
+```
+---
+
+Return ONLY a single JSON object. No markdown, no code fences, no commentary. The JSON must match exactly:
+{
+  "verdict": "MERGE" | "FLAG",
+  "differences": ["<short description>", ...],
+  "reason": "<one sentence ≤25 words>"
+}
+
+If verdict is MERGE, `differences` must be []. If verdict is FLAG, list each structural difference (field added/removed, type changed, required vs optional, default changed).

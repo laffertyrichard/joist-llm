@@ -1,0 +1,40 @@
+You are auditing code for Track 1 (Dead Code Removal) of the 7-track cleanup protocol.
+
+Classify the function below into exactly one tier:
+- HIGH_REMOVE: zero static references AND no plausible dynamic/framework reference. Safe to delete.
+- MEDIUM_REMOVE: likely dead but non-trivial blast radius or uncertainty. Flag for human review.
+- LOW_KEEP: ambiguous; would require invention to confirm dead. Flag.
+- KEEP: has active live callers. Do NOT remove.
+
+A function is HIGH_REMOVE only if it has zero callers ANYWHERE in the repo. Static analysis misses dynamic imports, config references, plugin manifests, framework conventions (FastAPI router discovery, pytest fixtures), and code-generation outputs — but direct references to the symbol name count as active callers.
+
+---
+FILE: analytics-intelligence/src/eda/stats.py
+
+```python
+import statistics
+
+
+def coefficient_of_variation(values: list[float]) -> float | None:
+    """Return stdev/mean. None if n<2 or mean is 0."""
+    vals = [float(v) for v in values if v is not None]
+    if len(vals) < 2:
+        return None
+    mean = statistics.fmean(vals)
+    if mean == 0:
+        return None
+    stdev = statistics.stdev(vals)
+    return stdev / mean
+```
+
+GREP RESULTS for `coefficient_of_variation` across the entire repo:
+```
+analytics-intelligence/src/eda/stats.py:15: def coefficient_of_variation(values: list[float]) -> float | None:
+analytics-intelligence/src/eda/stats.py:197:    cv = coefficient_of_variation(ratios)
+```
+
+The reference at line 197 is inside `compute_verdict_matrix()` which is called by production code paths in analytics-intelligence/src/eda/generate.py.
+---
+
+Return ONLY a single JSON object. No markdown, no code fences, no commentary, no reasoning. The JSON must match exactly:
+{"verdict": "HIGH_REMOVE" | "MEDIUM_REMOVE" | "LOW_KEEP" | "KEEP", "reason": "<one sentence ≤20 words>"}

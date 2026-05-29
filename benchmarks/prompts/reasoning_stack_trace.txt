@@ -1,0 +1,47 @@
+A joist-span calculator is crashing on a customer's bid. Your job is to pick the fix that addresses the ROOT cause, not a symptom.
+
+TRACEBACK:
+```
+Traceback (most recent call last):
+  File "cli.py", line 22, in main
+    result = run_sizing(bid_path)
+  File "cli.py", line 14, in run_sizing
+    bid = load_bid(bid_path)
+    compute_joists(bid)
+  File "sizing.py", line 20, in compute_joists
+    span_mm = ft_to_mm(span_ft)
+  File "sizing.py", line 8, in ft_to_mm
+    return span_ft * 304.8
+TypeError: can't multiply sequence by non-int of type 'float'
+```
+
+RELEVANT SOURCE:
+```python
+# sizing.py
+def ft_to_mm(span_ft):
+    return span_ft * 304.8                              # line 8
+
+def compute_joists(bid):
+    for span_ft in bid.spans:                           # line 19
+        span_mm = ft_to_mm(span_ft)                     # line 20
+        ...
+
+# loader.py
+def load_bid(path):
+    data = json.load(open(path))
+    raw_spans = data["spans"]   # sample value: ["12.5", "14.0", "16.0"]
+    return Bid(items=data["items"], spans=raw_spans)
+```
+
+CANDIDATE FIXES (pick exactly one):
+  A. In sizing.py line 8, change the body to `return float(span_ft) * 304.8`.
+  B. In loader.py, change `raw_spans = data["spans"]` to `raw_spans = [float(s) for s in data["spans"]]`.
+  C. In sizing.py line 19, change the loop to `for span_ft in map(float, bid.spans):`.
+
+Which fix addresses the ROOT cause? (Consider: where does the bad data TYPE originate, and which fix prevents every downstream site from having to re-coerce?)
+
+Return ONLY a single JSON object. No markdown, no code fences, no commentary. The JSON must match exactly:
+{
+  "correct_fix": "A" | "B" | "C",
+  "reason": "<one sentence, ≤25 words, naming the true source of the bug>"
+}
