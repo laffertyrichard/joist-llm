@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     model_config = {"env_prefix": "JOIST_LLM_"}
 
     # Provider backend
-    provider: Literal["ollama", "openai", "anthropic"] = "ollama"
+    provider: Literal["ollama", "openai", "anthropic", "zai"] = "ollama"
 
     # Ollama settings
     ollama_base_url: str = "http://localhost:11434/v1"
@@ -19,11 +19,13 @@ class Settings(BaseSettings):
     # Cloud API keys (only needed if provider != ollama)
     openai_api_key: str = ""
     anthropic_api_key: str = ""
+    zai_api_key: str = ""
+    zai_base_url: str = "https://api.z.ai/api/paas/v4"
 
     # Model assignments (update after benchmarking)
-    large_model: str = "qwen2.5:32b"
+    large_model: str = "mistral-small:24b"
     small_model: str = "qwen2.5:7b"
-    vision_model: str = "llava:13b"
+    vision_model: str = "gemma3:12b"
 
     # Inference defaults
     default_temperature: float = 0.1

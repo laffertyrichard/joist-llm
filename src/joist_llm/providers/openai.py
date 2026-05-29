@@ -13,10 +13,14 @@ class OpenAIProvider:
     """LLM provider backed by the OpenAI API."""
 
     api_key: str = ""
+    base_url: str = ""
     _client: AsyncOpenAI = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        self._client = AsyncOpenAI(api_key=self.api_key)
+        kwargs: dict = {"api_key": self.api_key}
+        if self.base_url:
+            kwargs["base_url"] = self.base_url
+        self._client = AsyncOpenAI(**kwargs)
 
     async def complete(
         self,

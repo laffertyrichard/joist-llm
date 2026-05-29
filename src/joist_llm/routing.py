@@ -40,4 +40,8 @@ def build_provider(settings: Settings) -> LLMProvider:
         return OpenAIProvider(api_key=settings.openai_api_key)
     if settings.provider == "anthropic":
         return AnthropicProvider(api_key=settings.anthropic_api_key)
+    if settings.provider == "zai":
+        return OpenAIProvider(
+            api_key=settings.zai_api_key, base_url=settings.zai_base_url
+        )
     raise ValueError(f"Unknown provider: {settings.provider}")
