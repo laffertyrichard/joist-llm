@@ -87,6 +87,9 @@ def start_server(model: str, port: int, log_path: Path) -> subprocess.Popen:
             "--port", str(port),
             "--host", "127.0.0.1",
             "--log-level", "WARNING",
+            # Kimi-Linear and other custom-arch models ship a modeling file that
+            # the loader refuses without this; harmless for standard models.
+            "--trust-remote-code",
         ],
         stdout=log_fp,
         stderr=subprocess.STDOUT,
@@ -241,7 +244,11 @@ def run_one_model(
             ]
         log(f"  server up")
 
-        uses_think = "qwen3" in model.lower() or "qwen-3" in model.lower()
+        ml = model.lower()
+        # Hybrid-thinking models (Qwen3.x, Gemma 4) default to emitting a reasoning
+        # block that burns the max_tokens budget before any JSON. Disable thinking
+        # for the cleanup suite — it is structured output, not a reasoning task.
+        uses_think = any(k in ml for k in ("qwen3", "qwen-3", "gemma-4", "gemma4"))
         system = QWEN3_SYSTEM if uses_think else None
 
         if warmup:

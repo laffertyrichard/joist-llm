@@ -88,6 +88,9 @@ def start_server(model: str, port: int, log_path: Path) -> subprocess.Popen:
             "--port", str(port),
             "--host", "127.0.0.1",
             "--log-level", "WARNING",
+            # Kimi-Linear and other custom-arch models ship a modeling file that
+            # the loader refuses without this; harmless for standard models.
+            "--trust-remote-code",
         ],
         stdout=log_fp,
         stderr=subprocess.STDOUT,
@@ -241,7 +244,9 @@ def run_one_model(
             ]
         log("  server up")
 
-        uses_think = ("qwen3" in model.lower() or "qwen-3" in model.lower()) and not force_think
+        ml = model.lower()
+        _hybrid = any(k in ml for k in ("qwen3", "qwen-3", "gemma-4", "gemma4"))
+        uses_think = _hybrid and not force_think
         system = REASONING_SYSTEM if force_think else _pick_system_prompt(model)
 
         if warmup:
