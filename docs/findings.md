@@ -29,6 +29,10 @@ Cleanest JSON output (bare, no fences, no extra formatting). Slower than mistral
 
 Top scorer on both the Cleanup-Suite (0.937) and Reasoning-Suite (0.79 no-think / 1.00 thinking), and the only model tested that solves the `regex_inversion` constraint task that hangs every R1-family model. Run no-think (Ollama `think: false` or MLX) for ~40 s interactive latency; enable thinking only for chained-arithmetic tasks. Slow (~12 tok/s MLX, ~7 tok/s Ollama) and has a flaky zero-output cold-start failure — gate with a wall-clock ceiling and retry. See the May 29 Leaderboard Update below for full results. **For fast cleanup, prefer `Kimi-Linear-48B-A3B-Instruct-4bit` (MLX, 0.900, ~62 tok/s) — near-abliterated accuracy at ~5× the speed; it tops the same speed tier as `Qwen3-Coder-30B-A3B-Instruct-4bit` (0.850, ~62 tok/s).** Reach for abliterated only when peak accuracy or hard reasoning (constraint satisfaction, chained arithmetic) is required — none of the fast MoEs clear its no-think reasoning score (0.764). See May 29 Leaderboard Update #2 below. **Update (May 30): the abliteration adds almost nothing — stock `Qwen3.6-27B-4bit` ties it on codegen (0.971), edges it on no-think reasoning (0.786, also solving `regex_inversion`), and trails only on the cleanup `error_audit` track (0.865 vs 0.937, partly the 4bit-vs-4.5bit quant gap). Prefer stock unless you need uncensored outputs. See May 30 Baseline below.**
 
+### New everyday pick: Qwen3.6-35B-A3B (MoE, 2026-05-30)
+
+The dense 27B's MoE sibling (`mlx-community/Qwen3.6-35B-A3B-4bit`, 35B total / ~3B active) is the best all-rounder we've tested: **new cleanup leader (0.965 — beats the dense 27B and the abliterated 4.5bit)**, codegen 0.943 (within 0.03 of dense), reasoning 0.764 with `regex_inversion` solved (no R1 think-loop) — all at **~57–67 tok/s, ~5× the dense 27B's ~12–13**. Footprint ~19 GB. Reserve the dense 27B for the last ~0.03 of codegen accuracy; reserve abliterated for uncensored output or the think-ON arithmetic ceiling. Untested axis: multi-file/agentic/SWE-bench. See the May 30 MoE section below.
+
 **Prior pick — qwen3:30b-a3b (MoE):** Still solid for coding where verbose reasoning is acceptable. 500ms TTFT, 58 tok/s — 4x faster TTFT and 3.5x faster throughput than mistral-small:24b. Correctly identifies bugs, writes proper Pydantic v2 code, handles construction domain logic. **Not suitable for pipeline structured output** — ignores "return only JSON" instructions and outputs reasoning inline. Requires native Ollama API with `think: false`; the OpenAI-compatible endpoint does not support disabling thinking mode. 18GB VRAM (MoE architecture).
 
 ### Not Recommended: qwen3:32b
@@ -360,6 +364,25 @@ Throughput is identical (~12–13 tok/s MLX — same dense-27B tier). Result fil
 - **Cleanup — the only real gap, and it's one track.** Stock misses `error_audit` (**0.33**, under-detection — answered all-KEEP, same conservative false-negative failure gemma-4 and Llama-70B show) where abliterated passes it. Conversely stock *beats* abliterated on slop detection (0.65 vs 0.37). Net of those two offsetting tracks, abliterated's +0.072 edge is almost entirely `error_audit`.
 
 **Quant confound — read the delta carefully.** Stock is 4bit; abliterated is 4.5bit-msq. Every delta above mixes *abliteration* with *~0.5 bits of quant*, and they can't be separated here. The honest read: the abliterated build's reputation as "leader of both suites" is **not a broad capability moat** — at equal-ish footing a plain 4bit checkpoint matches it on codegen, edges it on no-think reasoning, and trails only on a single discriminating cleanup track that may itself be the extra 0.5 bits. If you don't need uncensored outputs, **stock Qwen3.6-27B-4bit is the better-value pick** (standard quant, 15 GB, same speed) for everything except cleanup `error_audit`-style dead-code judgment. To fully isolate abliteration, re-run stock at 5bit (brackets the 4.5bit from above) — left as a follow-up.
+
+### May 30: Qwen3.6-35B-A3B (MoE) is the new all-rounder — near-dense accuracy at ~5× the speed (2026-05-30)
+
+Benchmarked `mlx-community/Qwen3.6-35B-A3B-4bit` (the dense 27B's MoE sibling — 35B total, ~3B active) on all three suites, no-think, to test the widely-repeated claim that this MoE gives "massive-model coding intelligence at tiny-model speed." **The claim largely holds for this generation** — and it overturns our prior A3B skepticism (older A3B models like Qwen3-Coder-30B traded real accuracy for speed; this one mostly doesn't).
+
+| Suite (no-think) | **35B-A3B MoE 4bit** | Dense 27B 4bit | Qwen3-Coder-30B-A3B | tok/s (MoE vs dense) |
+|---|---|---|---|---|
+| Cleanup | **0.965** (6/7) | 0.865 (5/7) | 0.850 | **~57** vs ~12 |
+| Codegen (pass@1) | 0.943 (34/36) | **0.971** (35/36) | 0.881 | **~67** vs ~13 |
+| Reasoning | 0.764 (3/5) | **0.786** (4/5) | — | **~57** vs ~12 |
+
+Result files: `cleanup-suite-mlx-20260530-145443.json`, `codegen-suite-mlx-20260530-145413.json`, `reasoning-suite-mlx-20260530-145506.json`.
+
+**What the numbers say:**
+- **New cleanup leader (0.965), and it's fast.** Beats both the dense 27B (0.865) *and* the abliterated 4.5bit (0.937), ties the all-time champ Qwen2.5-Coder-32B (0.965) — at ~5× Qwen2.5-Coder's speed. Critically it **passes `error_audit` (1.0)**, the discriminating dead-code track the stock dense 27B *failed* (0.33). Only miss is slop detection (0.65, the same safe over-flag everything shows).
+- **Codegen within a whisker of dense (0.943 vs 0.971) at ~5× the speed.** Same per-task profile except `code_function` 5/7 (vs dense 6/7 — one extra `parse_dimension` synthesis miss); refactor 7/7, studs 8/8 (beats the 6/8 that Qwen3-Coder and Kimi-Linear flunk), bugfix and schedule perfect. Clearly above the old Qwen3-Coder-30B-A3B baseline (0.881).
+- **Reasoning: retains constraint-satisfaction — no R1 pathology.** It **solves `regex_inversion` (0.90, 5/6 positive matches, no think-loop hang)** — matching abliterated no-think exactly, just shy of the dense stock's 1.0. So the capability that hangs every R1-distill is **inherent to the whole Qwen3.6 family, MoE included**, not a dense-only or abliteration-only trait. Its only reasoning miss is `bid_arithmetic` (0.0) — the bare chained-arithmetic task every no-think instruct model fails (think-ON untested for the MoE).
+
+**Verdict — this is the new everyday local pick.** It's within 0.03 of the dense 27B on the two suites the dense leads, *wins* cleanup outright, keeps the constraint-satisfaction reasoning, and runs **~5× faster (~57–67 vs ~12–13 tok/s)** at a similar footprint (~19 GB). The MoE-vs-dense trade we measured on *older* A3B models (Qwen3-Coder-30B: −0.09 codegen, −0.09 cleanup vs dense) **does not reproduce here** — Qwen3.6-35B-A3B closed that gap. Reserve the dense 27B only for the last ~0.03 of codegen accuracy or the cleaner `regex_inversion` solve; reach for abliterated only for uncensored output or the think-ON arithmetic ceiling (still the only measured chained-arithmetic-capable row). Caveats unchanged: all no-think, pass@1, and these suites don't touch the multi-file/agentic/SWE-bench axis the MoE is often recommended *for* — that claim remains untested here.
 
 ### 70B (original)
 
