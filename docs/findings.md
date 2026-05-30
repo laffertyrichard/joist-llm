@@ -392,6 +392,17 @@ Result files: `cleanup-suite-mlx-20260530-145443.json`, `codegen-suite-mlx-20260
 
 So for the MoE: **enable thinking only for chained arithmetic** (bid math, load rollups — the 0→1 jump justifies the ~19 s). On constraint-satisfaction / regex tasks, **think-ON is actively harmful** — it triggers the gemma-4-style token-cap runaway to zero output on exactly the task no-think solves (0.90). This is a tighter rule than abliterated, whose think-ON cleared *both* arithmetic and `regex_inversion` (1.00) without runaway — the MoE's smaller active-parameter budget appears to lose the thread on the harder constraint search once it starts thinking. Guard mandatory: per-prompt wall-clock ceiling + treat zero-output as failure. Result file: `reasoning-suite-mlx-20260530-150459.json`.
 
+**Raising `--max-tokens` does NOT rescue the runaway — it feeds it (cap sweep, diagnostic).** Swept the think-ON budget on `regex_inversion` to test whether 8 K was just "too small to finish." It isn't a budget shortfall — it's a non-converging think-loop that runs to `finish_reason=length` at *every* cap:
+
+| `--max-tokens` | `regex_inversion` wall-clock | output | score |
+|---|---|---|---|
+| 8 192 | 145.8 s | no JSON | 0.00 |
+| 16 384 | 299.2 s | no JSON | 0.00 |
+| 32 768 | **639.2 s** | degenerate regex (0/6 positives) | 0.40 |
+| *no-think* | *1.5 s* | *valid regex (5/6 positives)* | *0.90* |
+
+Wall-clock is **dead-linear in the cap** (≈2× per doubling); the four healthy tasks are unchanged across all caps (they finish in <50 tokens regardless). At 32 K it burns the *entire* budget (~10.6 min for one prompt) only to emit an over-restrictive regex that matches nothing — still far below the 0.90 no-think gets in 1.5 s, ~426× slower. **Takeaway: for the runaway failure mode, more budget is strictly worse; the correct lever is a *tighter* cap + zero-output guard, not a looser one. The healthy tasks never approach 8 K, so there is no benchmark-parity reason to raise the default either.** Diagnostic runs (not leaderboard parity): `reasoning-suite-mlx-20260530-{151...}` (16 K) and `153241` (32 K).
+
 **Verdict — this is the new everyday local pick.** It's within 0.03 of the dense 27B on the two suites the dense leads, *wins* cleanup outright, keeps the constraint-satisfaction reasoning, and runs **~5× faster (~57–67 vs ~12–13 tok/s)** at a similar footprint (~19 GB). The MoE-vs-dense trade we measured on *older* A3B models (Qwen3-Coder-30B: −0.09 codegen, −0.09 cleanup vs dense) **does not reproduce here** — Qwen3.6-35B-A3B closed that gap. Reserve the dense 27B only for the last ~0.03 of codegen accuracy or the cleaner `regex_inversion` solve; reach for abliterated only for uncensored output or when you need **both** chained arithmetic *and* constraint satisfaction in one thinking pass (its think-ON clears both; the MoE's think-ON gets arithmetic but runs away on `regex_inversion` — see below). For chained arithmetic alone the MoE's own think-ON now suffices (`bid_arithmetic` 0→1.0). Caveats unchanged: all no-think, pass@1, and these suites don't touch the multi-file/agentic/SWE-bench axis the MoE is often recommended *for* — that claim remains untested here.
 
 ### 70B (original)
