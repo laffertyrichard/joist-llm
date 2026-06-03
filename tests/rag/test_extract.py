@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from joist_llm.rag.extract import chunk_text, parse_documents
+from joist_llm.rag.extract import chunk_text, find_empty_cached, parse_documents, reparse_empty
 from tests.rag.stubs import FakeParser
 
 
@@ -35,13 +35,17 @@ def _make_doc(root: Path, project: str, folder: str, name: str):
 
 def test_parse_documents_caches_in_scope_only(tmp_path):
     _make_doc(tmp_path, "2513R_a", "contract_proposal", "prop.pdf")  # in scope
-    _make_doc(tmp_path, "2513R_a", "invoices", "inv.pdf")           # out of scope
+    _make_doc(tmp_path, "2513R_a", "invoices", "inv.pdf")  # out of scope
     cache = tmp_path / "_derived" / "rag_parsed"
     parser = FakeParser()
 
     stats = parse_documents(tmp_path, cache, parser)
     assert stats["parsed"] == 1
-    assert (cache / "2513R_a" / "contract_proposal" / "prop.pdf.md").read_text().startswith("fake markdown")
+    assert (
+        (cache / "2513R_a" / "contract_proposal" / "prop.pdf.md")
+        .read_text()
+        .startswith("fake markdown")
+    )
     assert not (cache / "2513R_a" / "invoices" / "inv.pdf.md").exists()
 
 
@@ -62,7 +66,9 @@ def test_parse_documents_falls_back_on_failure(tmp_path):
     fallback = FakeParser(text="local fallback")
     stats = parse_documents(tmp_path, cache, primary, fallback=fallback)
     assert stats["parsed"] == 1
-    assert (cache / "2513R_a" / "arch_admin" / "spec.pdf.md").read_text().startswith("local fallback")
+    assert (
+        (cache / "2513R_a" / "arch_admin" / "spec.pdf.md").read_text().startswith("local fallback")
+    )
     assert stats["fallback_used"] == 1
 
 
@@ -112,3 +118,63 @@ def test_parse_documents_distinguishes_same_stem_different_suffix(tmp_path):
     assert stats["parsed"] == 2
     assert (cache / "2513R_a" / "contract_proposal" / "deal.pdf.md").exists()
     assert (cache / "2513R_a" / "contract_proposal" / "deal.docx.md").exists()
+
+
+def test_find_empty_cached_lists_only_tiny_cache_entries(tmp_path):
+    _make_doc(tmp_path, "p", "bid_docs", "drawing.pdf")
+    _make_doc(tmp_path, "p", "bid_docs", "scope.pdf")
+    cache = tmp_path / "_derived" / "rag_parsed"
+    (cache / "p" / "bid_docs").mkdir(parents=True)
+    (cache / "p" / "bid_docs" / "drawing.pdf.md").write_text("")
+    (cache / "p" / "bid_docs" / "scope.pdf.md").write_text(
+        "real extracted scope text that is well over the fifty byte threshold"
+    )
+    empties = find_empty_cached(tmp_path, cache, min_bytes=50)
+    assert [p.name for p in empties] == ["drawing.pdf"]
+
+
+def test_reparse_empty_overwrites_only_empties(tmp_path):
+    _make_doc(tmp_path, "p", "bid_docs", "drawing.pdf")
+    _make_doc(tmp_path, "p", "bid_docs", "scope.pdf")
+    cache = tmp_path / "_derived" / "rag_parsed"
+    (cache / "p" / "bid_docs").mkdir(parents=True)
+    scope_text = "real extracted scope text that is well over the fifty byte threshold"
+    (cache / "p" / "bid_docs" / "drawing.pdf.md").write_text("")
+    (cache / "p" / "bid_docs" / "scope.pdf.md").write_text(scope_text)
+    ocr_text = "ocr text recovered from the scanned drawing well over fifty bytes long"
+    stats = reparse_empty(tmp_path, cache, FakeParser(text=ocr_text), min_bytes=50)
+    assert stats["reparsed"] == 1
+    assert stats["still_empty"] == 0
+    assert (cache / "p" / "bid_docs" / "drawing.pdf.md").read_text().startswith(ocr_text)
+    assert (cache / "p" / "bid_docs" / "scope.pdf.md").read_text() == scope_text
+
+
+def test_reparse_empty_counts_still_empty(tmp_path):
+    _make_doc(tmp_path, "p", "bid_docs", "blank.pdf")
+    cache = tmp_path / "_derived" / "rag_parsed"
+    (cache / "p" / "bid_docs").mkdir(parents=True)
+    (cache / "p" / "bid_docs" / "blank.pdf.md").write_text("")
+    stats = reparse_empty(tmp_path, cache, FakeParser(text=""), min_bytes=50)
+    assert stats["reparsed"] == 0
+    assert stats["still_empty"] == 1
+
+
+def test_reparse_empty_respects_max_pages(tmp_path):
+    _make_doc(tmp_path, "p", "bid_docs", "a.docx")
+    _make_doc(tmp_path, "p", "bid_docs", "b.docx")
+    cache = tmp_path / "_derived" / "rag_parsed"
+    d = cache / "p" / "bid_docs"
+    d.mkdir(parents=True)
+    (d / "a.docx.md").write_text("")
+    (d / "b.docx.md").write_text("")
+    ocr_text = "recovered ocr text that comfortably exceeds the fifty byte minimum here"
+    stats = reparse_empty(tmp_path, cache, FakeParser(text=ocr_text), min_bytes=50, max_pages=1)
+    assert stats["reparsed"] == 1
+
+
+def test_find_empty_cached_includes_uncached_docs(tmp_path):
+    _make_doc(tmp_path, "p", "bid_docs", "never_parsed.pdf")
+    cache = tmp_path / "_derived" / "rag_parsed"
+    cache.mkdir(parents=True)
+    empties = find_empty_cached(tmp_path, cache, min_bytes=50)
+    assert [p.name for p in empties] == ["never_parsed.pdf"]

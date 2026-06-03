@@ -3,6 +3,7 @@
 This task adds only chunk_text; the Parser protocol and parse_documents are added in
 Task 2 so the module grows in reviewable steps.
 """
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -107,6 +108,60 @@ def estimate_pages(root: Path, cache: Path) -> int:
             continue
         total += _page_count(path)
     return total
+
+
+def find_empty_cached(root: Path, cache: Path, min_bytes: int = 50) -> list[Path]:
+    """In-scope source docs whose cache markdown is missing or smaller than min_bytes
+    (pypdf extracted ~nothing — image-only/scanned). These are the OCR candidates.
+    """
+    out: list[Path] = []
+    for path in sorted(root.rglob("*")):
+        if not _in_scope(path):
+            continue
+        cp = _cache_path(root, cache, path)
+        if not cp.exists() or cp.stat().st_size < min_bytes:
+            out.append(path)
+    return out
+
+
+def reparse_empty(
+    root: Path,
+    cache: Path,
+    parser: Parser,
+    min_bytes: int = 50,
+    max_docs: int | None = None,
+    max_pages: int | None = None,
+) -> dict:
+    """Re-parse ONLY the empty/missing cache entries (via an OCR-capable parser),
+    overwriting them in place. Non-empty cache is never touched. A doc that still
+    yields < min_bytes after re-parse is counted as still_empty, not silently dropped.
+    """
+    reparsed = still_empty = failed = pages_used = 0
+    for path in find_empty_cached(root, cache, min_bytes):
+        if max_docs is not None and reparsed >= max_docs:
+            break
+        pages = _page_count(path)
+        if max_pages is not None and pages_used + pages > max_pages:
+            break
+        try:
+            markdown = parser.to_markdown(path)
+        except Exception:
+            failed += 1
+            continue
+        cp = _cache_path(root, cache, path)
+        cp.parent.mkdir(parents=True, exist_ok=True)
+        cp.write_text(markdown, encoding="utf-8")
+        pages_used += pages
+        if len(markdown.strip()) < min_bytes:
+            still_empty += 1
+        else:
+            reparsed += 1
+    return {
+        "reparsed": reparsed,
+        "still_empty": still_empty,
+        "failed": failed,
+        "pages_used": pages_used,
+    }
 
 
 def parse_documents(
