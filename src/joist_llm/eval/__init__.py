@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from joist_llm.eval.schema import EvalItem, EvalPrediction, Scorecard
+from joist_llm.eval.scorer import score
 
 __all__ = [
     "EvalItem",
