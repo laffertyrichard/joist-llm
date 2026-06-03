@@ -19,6 +19,9 @@ _SHEET_SIGNATURES: dict[str, tuple[set[str], set[str]]] = {
 }
 TRAINABLE_TYPES = {"takeoff", "scope_price", "materials"}
 
+# a "Unit Price"/"Unit Cost" header is a price column, never a UOM column
+_UNIT_DISALLOW = {"price", "cost"}
+
 # per-type logical-field -> header keywords (first matching column wins)
 _FIELD_KEYWORDS: dict[str, dict[str, set[str]]] = {
     "takeoff": {
@@ -70,9 +73,12 @@ def _resolve_columns(stype: str, header: list[str]) -> dict[str, int]:
     out: dict[str, int] = {}
     for field, keys in _FIELD_KEYWORDS[stype].items():
         for i, h in enumerate(header):
-            if h and any(k in h for k in keys):
-                out[field] = i
-                break
+            if not h or not any(k in h for k in keys):
+                continue
+            if field == "unit" and any(bad in h for bad in _UNIT_DISALLOW):
+                continue  # "Unit Price"/"Unit Cost" is a price column, not a UOM
+            out[field] = i
+            break
     return out
 
 
@@ -83,7 +89,7 @@ def _cell(row: tuple, idx: int | None) -> object:
 
 
 def iter_eval_rows(path: Path) -> list[dict]:
-    """Yield {sheet_type, scope, quantity, unit, price, raw} for each trainable row."""
+    """Return a list of {sheet_type, scope, quantity, unit, price, raw} for each trainable row."""
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     out: list[dict] = []
     try:
