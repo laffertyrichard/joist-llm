@@ -31,27 +31,29 @@ def read_catalog_xlsx(path: Path) -> list[dict]:
     """Read a cost_catalog sheet into row dicts; skips non-catalog/blank sheets."""
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     out: list[dict] = []
-    for ws in wb.worksheets:
-        rows = ws.iter_rows(values_only=True)
-        try:
-            header = [str(c).strip().lower() if c is not None else "" for c in next(rows)]
-        except StopIteration:
-            continue
-        col = {_HEADER_ALIASES[h]: i for i, h in enumerate(header) if h in _HEADER_ALIASES}
-        if "item" not in col or "cost_low" not in col:
-            continue
-        for r in rows:
-            item = r[col["item"]] if col["item"] < len(r) else None
-            if item is None or str(item).strip() == "":
+    try:
+        for ws in wb.worksheets:
+            rows = ws.iter_rows(values_only=True)
+            try:
+                header = [str(c).strip().lower() if c is not None else "" for c in next(rows)]
+            except StopIteration:
                 continue
-            out.append({
-                "item": str(item).strip(),
-                "cost_low": _to_float(r[col["cost_low"]]) if "cost_low" in col else None,
-                "cost_high": _to_float(r[col["cost_high"]]) if "cost_high" in col else None,
-                "unit": str(r[col["unit"]]).strip() if "unit" in col and r[col["unit"]] is not None else None,
-                "markup": _to_float(r[col["markup"]]) if "markup" in col else None,
-            })
-    wb.close()
+            col = {_HEADER_ALIASES[h]: i for i, h in enumerate(header) if h in _HEADER_ALIASES}
+            if "item" not in col or "cost_low" not in col:
+                continue
+            for r in rows:
+                item = r[col["item"]] if col["item"] < len(r) else None
+                if item is None or str(item).strip() == "":
+                    continue
+                out.append({
+                    "item": str(item).strip(),
+                    "cost_low": _to_float(r[col["cost_low"]]) if "cost_low" in col else None,
+                    "cost_high": _to_float(r[col["cost_high"]]) if "cost_high" in col else None,
+                    "unit": str(r[col["unit"]]).strip() if "unit" in col and r[col["unit"]] is not None else None,
+                    "markup": _to_float(r[col["markup"]]) if "markup" in col else None,
+                })
+    finally:
+        wb.close()
     return out
 
 
@@ -98,12 +100,16 @@ def _write_catalog(db: Path, rows: list[dict]) -> int:
 def build_catalog(root: Path, db: Path) -> int:
     """Walk root for cost_catalog xlsx/xlsm, dedupe, write SQLite. Returns row count."""
     rows: list[dict] = []
-    for path in root.rglob("*"):
+    skipped = 0
+    for path in sorted(root.rglob("*")):
         if path.suffix.lower() in {".xlsx", ".xlsm"} and "cost_catalog" in str(path.parent).lower():
             try:
                 rows.extend(read_catalog_xlsx(path))
             except Exception:  # corrupt / locked workbook
+                skipped += 1
                 continue
+    if skipped:
+        print(f"build_catalog: skipped {skipped} unreadable workbook(s)")
     return _write_catalog(db, dedupe_catalog(rows))
 
 

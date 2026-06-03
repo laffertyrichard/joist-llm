@@ -24,6 +24,7 @@ def test_dedupe_catalog_keeps_one_per_item_with_provenance():
     assert len(deduped) == 2
     dump = next(r for r in deduped if r["item_key"] == "dumpster")
     assert dump["sources"] == 2  # both Dumpster rows collapsed
+    assert dump["cost_low"] == 610  # frequency tie -> first-inserted value wins
 
 
 def test_read_catalog_xlsx(tmp_path):
