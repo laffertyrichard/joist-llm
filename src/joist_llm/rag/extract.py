@@ -57,16 +57,28 @@ class DocxParser:
 
 
 class LlamaParseParser:
-    """Cloud LlamaParse -> markdown. Sends the document to LlamaIndex's cloud."""
+    """LlamaParse v2 (cloud) -> markdown via the llama_cloud client. Uploads the doc to
+    LlamaIndex's cloud and parses it with the given tier. tier="agentic" is OCR-capable,
+    for the scanned / image-only docs pypdf could not read. Sends client documents to
+    the cloud and spends LlamaParse credits.
+    """
 
-    def __init__(self, api_key: str | None = None, result_type: str = "markdown"):
-        from llama_parse import LlamaParse
+    def __init__(self, api_key: str | None = None, tier: str = "agentic", version: str = "latest"):
+        from llama_cloud import LlamaCloud
 
-        self._parser = LlamaParse(api_key=api_key, result_type=result_type)
+        self._client = LlamaCloud(api_key=api_key)  # also reads LLAMA_CLOUD_API_KEY
+        self._tier = tier
+        self._version = version
 
     def to_markdown(self, path: Path) -> str:
-        docs = self._parser.load_data(str(path))
-        return "\n\n".join(d.text for d in docs)
+        uploaded = self._client.files.create(file=str(path), purpose="parse")
+        result = self._client.parsing.parse(
+            file_id=uploaded.id,
+            tier=self._tier,
+            version=self._version,
+            expand=["markdown"],
+        )
+        return result.markdown or ""
 
 
 def _in_scope(path: Path) -> bool:

@@ -33,7 +33,7 @@ rag = [
 ]
 rag-cloud = [
     "sentence-transformers>=3.0",
-    "llama-parse>=0.5",
+    "llama-cloud>=0.1",
 ]
 
 [tool.pytest.ini_options]

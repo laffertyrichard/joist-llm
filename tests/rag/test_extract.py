@@ -1,3 +1,5 @@
+import importlib.util
+import os
 from pathlib import Path
 
 import pytest
@@ -178,3 +180,21 @@ def test_find_empty_cached_includes_uncached_docs(tmp_path):
     cache.mkdir(parents=True)
     empties = find_empty_cached(tmp_path, cache, min_bytes=50)
     assert [p.name for p in empties] == ["never_parsed.pdf"]
+
+
+@pytest.mark.slow
+@pytest.mark.skipif(
+    not os.environ.get("LLAMA_CLOUD_API_KEY")
+    or importlib.util.find_spec("llama_cloud") is None
+    or not Path(os.environ.get("LLAMAPARSE_TEST_DOC", "")).is_file(),
+    reason="needs LLAMA_CLOUD_API_KEY + llama-cloud SDK + LLAMAPARSE_TEST_DOC pointing to a real file",
+)
+def test_llamaparse_v2_agentic_extracts_markdown():
+    """Live check that the v2 agentic parser returns OCR markdown for a scanned doc.
+    Set LLAMAPARSE_TEST_DOC to a known image-only PDF path and set LLAMA_CLOUD_API_KEY.
+    """
+    from joist_llm.rag.extract import LlamaParseParser
+
+    sample = Path(os.environ["LLAMAPARSE_TEST_DOC"])
+    md = LlamaParseParser(tier="agentic").to_markdown(sample)
+    assert len(md.strip()) > 50
