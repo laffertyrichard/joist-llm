@@ -5,6 +5,9 @@ Task 2 so the module grows in reviewable steps.
 """
 from __future__ import annotations
 
+from pathlib import Path
+from typing import Protocol
+
 
 def chunk_text(text: str, size: int = 1000, overlap: int = 150) -> list[str]:
     """Split text into overlapping character windows. Deterministic, dep-free."""
@@ -22,3 +25,122 @@ def chunk_text(text: str, size: int = 1000, overlap: int = 150) -> list[str]:
         chunks.append(text[start : start + size])
         start += step
     return chunks
+
+
+_SCOPE_FOLDERS = {"contract_proposal", "bid_docs", "arch_admin"}
+_DOC_SUFFIXES = {".pdf", ".docx"}
+
+
+class Parser(Protocol):
+    def to_markdown(self, path: Path) -> str: ...
+
+
+class PypdfParser:
+    """Local PDF text extraction (fallback / offline)."""
+
+    def to_markdown(self, path: Path) -> str:
+        from pypdf import PdfReader
+
+        reader = PdfReader(str(path))
+        return "\n\n".join((page.extract_text() or "") for page in reader.pages)
+
+
+class DocxParser:
+    """Local .docx text extraction."""
+
+    def to_markdown(self, path: Path) -> str:
+        import docx
+
+        document = docx.Document(str(path))
+        return "\n".join(p.text for p in document.paragraphs)
+
+
+class LlamaParseParser:
+    """Cloud LlamaParse -> markdown. Sends the document to LlamaIndex's cloud."""
+
+    def __init__(self, api_key: str | None = None, result_type: str = "markdown"):
+        from llama_parse import LlamaParse
+
+        self._parser = LlamaParse(api_key=api_key, result_type=result_type)
+
+    def to_markdown(self, path: Path) -> str:
+        docs = self._parser.load_data(str(path))
+        return "\n\n".join(d.text for d in docs)
+
+
+def _in_scope(path: Path) -> bool:
+    parts = {p.lower() for p in path.parts}
+    return bool(_SCOPE_FOLDERS & parts) and path.suffix.lower() in _DOC_SUFFIXES
+
+
+def _page_count(path: Path) -> int:
+    """Best-effort page count for quota budgeting (1 for non-pdf / unreadable)."""
+    if path.suffix.lower() != ".pdf":
+        return 1
+    try:
+        from pypdf import PdfReader
+
+        return max(1, len(PdfReader(str(path)).pages))
+    except Exception:
+        return 1
+
+
+def estimate_pages(root: Path, cache: Path) -> int:
+    """Total pages of in-scope, not-yet-cached docs — run before spending quota."""
+    total = 0
+    for path in sorted(root.rglob("*")):
+        if not _in_scope(path):
+            continue
+        project = path.relative_to(root).parts[0]
+        if (cache / project / (path.stem + ".md")).exists():
+            continue
+        total += _page_count(path)
+    return total
+
+
+def parse_documents(
+    root: Path,
+    cache: Path,
+    parser: Parser,
+    fallback: Parser | None = None,
+    max_docs: int | None = None,
+    max_pages: int | None = None,
+) -> dict:
+    """Parse in-scope docs to cached markdown. Idempotent (skips cached). Honors a
+    per-run doc and/or page budget. Falls back to `fallback` when `parser` raises.
+    """
+    parsed = skipped_cached = failed = pages_used = 0
+    for path in sorted(root.rglob("*")):
+        if not _in_scope(path):
+            continue
+        project = path.relative_to(root).parts[0]
+        cache_path = cache / project / (path.stem + ".md")
+        if cache_path.exists():
+            skipped_cached += 1
+            continue
+        if max_docs is not None and parsed >= max_docs:
+            break
+        pages = _page_count(path)
+        if max_pages is not None and pages_used + pages > max_pages:
+            break
+        try:
+            markdown = parser.to_markdown(path)
+        except Exception:
+            if fallback is None:
+                failed += 1
+                continue
+            try:
+                markdown = fallback.to_markdown(path)
+            except Exception:
+                failed += 1
+                continue
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_path.write_text(markdown)
+        parsed += 1
+        pages_used += pages
+    return {
+        "parsed": parsed,
+        "skipped_cached": skipped_cached,
+        "failed": failed,
+        "pages_used": pages_used,
+    }

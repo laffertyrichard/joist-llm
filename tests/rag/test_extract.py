@@ -1,6 +1,9 @@
+from pathlib import Path
+
 import pytest
 
-from joist_llm.rag.extract import chunk_text
+from joist_llm.rag.extract import chunk_text, parse_documents
+from tests.rag.stubs import FakeParser
 
 
 def test_chunk_text_short_returns_single():
@@ -22,3 +25,49 @@ def test_chunk_text_windows_with_overlap():
 def test_chunk_text_rejects_overlap_ge_size():
     with pytest.raises(ValueError):
         chunk_text("anything", size=100, overlap=100)
+
+
+def _make_doc(root: Path, project: str, folder: str, name: str):
+    d = root / project / folder
+    d.mkdir(parents=True, exist_ok=True)
+    (d / name).write_text("doc bytes")
+
+
+def test_parse_documents_caches_in_scope_only(tmp_path):
+    _make_doc(tmp_path, "2513R_a", "contract_proposal", "prop.pdf")  # in scope
+    _make_doc(tmp_path, "2513R_a", "invoices", "inv.pdf")           # out of scope
+    cache = tmp_path / "_derived" / "rag_parsed"
+    parser = FakeParser()
+
+    stats = parse_documents(tmp_path, cache, parser)
+    assert stats["parsed"] == 1
+    assert (cache / "2513R_a" / "prop.md").read_text().startswith("fake markdown")
+    assert not (cache / "2513R_a" / "inv.md").exists()
+
+
+def test_parse_documents_skips_cached(tmp_path):
+    _make_doc(tmp_path, "2513R_a", "bid_docs", "b.pdf")
+    cache = tmp_path / "_derived" / "rag_parsed"
+    parser = FakeParser()
+    parse_documents(tmp_path, cache, parser)
+    second = parse_documents(tmp_path, cache, parser)  # already cached
+    assert second["parsed"] == 0
+    assert second["skipped_cached"] == 1
+
+
+def test_parse_documents_falls_back_on_failure(tmp_path):
+    _make_doc(tmp_path, "2513R_a", "arch_admin", "spec.pdf")
+    cache = tmp_path / "_derived" / "rag_parsed"
+    primary = FakeParser(fail=True)
+    fallback = FakeParser(text="local fallback")
+    stats = parse_documents(tmp_path, cache, primary, fallback=fallback)
+    assert stats["parsed"] == 1
+    assert (cache / "2513R_a" / "spec.md").read_text().startswith("local fallback")
+
+
+def test_parse_documents_respects_max_docs(tmp_path):
+    _make_doc(tmp_path, "2513R_a", "contract_proposal", "a.pdf")
+    _make_doc(tmp_path, "2513R_a", "contract_proposal", "b.pdf")
+    cache = tmp_path / "_derived" / "rag_parsed"
+    stats = parse_documents(tmp_path, cache, FakeParser(), max_docs=1)
+    assert stats["parsed"] == 1
