@@ -78,7 +78,11 @@ class LlamaParseParser:
             version=self._version,
             expand=["markdown"],
         )
-        return result.markdown or ""
+        # result.markdown is a Markdown object whose .pages is a list of per-page
+        # results; successful pages carry .markdown text, failed pages carry .error
+        # and no markdown. Join only the successful pages — a fully-failed doc yields
+        # "" and is counted still_empty by reparse_empty rather than crashing.
+        return "\n\n".join(page.markdown for page in result.markdown.pages if page.success)
 
 
 def _in_scope(path: Path) -> bool:
