@@ -109,7 +109,7 @@ def parse_documents(
     """Parse in-scope docs to cached markdown. Idempotent (skips cached). Honors a
     per-run doc and/or page budget. Falls back to `fallback` when `parser` raises.
     """
-    parsed = skipped_cached = failed = pages_used = 0
+    parsed = skipped_cached = failed = pages_used = fallback_used = 0
     for path in sorted(root.rglob("*")):
         if not _in_scope(path):
             continue
@@ -123,6 +123,7 @@ def parse_documents(
         pages = _page_count(path)
         if max_pages is not None and pages_used + pages > max_pages:
             break
+        used_fallback = False
         try:
             markdown = parser.to_markdown(path)
         except Exception:
@@ -131,16 +132,20 @@ def parse_documents(
                 continue
             try:
                 markdown = fallback.to_markdown(path)
+                used_fallback = True
             except Exception:
                 failed += 1
                 continue
         cache_path.parent.mkdir(parents=True, exist_ok=True)
-        cache_path.write_text(markdown)
+        cache_path.write_text(markdown, encoding="utf-8")
         parsed += 1
         pages_used += pages
+        if used_fallback:
+            fallback_used += 1
     return {
         "parsed": parsed,
         "skipped_cached": skipped_cached,
         "failed": failed,
         "pages_used": pages_used,
+        "fallback_used": fallback_used,
     }

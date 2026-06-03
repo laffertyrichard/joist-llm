@@ -63,6 +63,7 @@ def test_parse_documents_falls_back_on_failure(tmp_path):
     stats = parse_documents(tmp_path, cache, primary, fallback=fallback)
     assert stats["parsed"] == 1
     assert (cache / "2513R_a" / "spec.md").read_text().startswith("local fallback")
+    assert stats["fallback_used"] == 1
 
 
 def test_parse_documents_respects_max_docs(tmp_path):
@@ -71,3 +72,21 @@ def test_parse_documents_respects_max_docs(tmp_path):
     cache = tmp_path / "_derived" / "rag_parsed"
     stats = parse_documents(tmp_path, cache, FakeParser(), max_docs=1)
     assert stats["parsed"] == 1
+
+
+def test_parse_documents_respects_max_pages(tmp_path):
+    # non-pdf docs count as 1 page each; budget of 1 admits exactly one
+    _make_doc(tmp_path, "2513R_a", "contract_proposal", "a.docx")
+    _make_doc(tmp_path, "2513R_a", "contract_proposal", "b.docx")
+    cache = tmp_path / "_derived" / "rag_parsed"
+    stats = parse_documents(tmp_path, cache, FakeParser(), max_pages=1)
+    assert stats["parsed"] == 1
+    assert stats["pages_used"] == 1
+
+
+def test_parse_documents_counts_failures_without_fallback(tmp_path):
+    _make_doc(tmp_path, "2513R_a", "bid_docs", "x.pdf")
+    cache = tmp_path / "_derived" / "rag_parsed"
+    stats = parse_documents(tmp_path, cache, FakeParser(fail=True))  # no fallback
+    assert stats["parsed"] == 0
+    assert stats["failed"] == 1
