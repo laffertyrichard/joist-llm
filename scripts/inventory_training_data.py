@@ -20,7 +20,8 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from collections import Counter, defaultdict
+from collections import Counter
+from fnmatch import fnmatch
 from pathlib import Path
 
 try:
@@ -135,8 +136,11 @@ def inventory_spreadsheet(path: Path) -> list[dict]:
         stype = classify_sheet(list(df.columns))
         pairs = 0
         if stype and df.shape[1] >= 2:
-            label, value = df.iloc[:, 0], df.iloc[:, 1:]
-            pairs = int((label.notna() & value.notna().any(axis=1)).sum())
+            # label text may sit behind an optional ID column; require a label cell in
+            # the first two columns plus at least one other populated (value) cell.
+            has_label = df.iloc[:, :2].notna().any(axis=1)
+            has_value = df.notna().sum(axis=1) >= 2
+            pairs = int((has_label & has_value).sum())
         out.append({"sheet": str(sheet)[:40], "rows": rows, "type": stype, "pairs": pairs})
     return out
 
@@ -203,13 +207,14 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default="training-data")
     ap.add_argument("--out", default="training-data/_inventory")
+    ap.add_argument("--match", default="*", help="fnmatch glob to filter project dirs (e.g. '(*' for warranty)")
     args = ap.parse_args()
 
     root = Path(args.root)
     projects = {
         d.name: inventory_project(d)
         for d in sorted(root.iterdir())
-        if d.is_dir() and not d.name.startswith("_")
+        if d.is_dir() and not d.name.startswith("_") and fnmatch(d.name, args.match)
     }
 
     pairs_by_type: Counter = Counter()
