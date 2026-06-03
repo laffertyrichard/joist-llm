@@ -13,6 +13,7 @@ def test_stub_satisfies_embedder_protocol():
     assert all(len(v) == emb.dim for v in vecs)
 
 
+@pytest.mark.slow
 @pytest.mark.skipif(
     importlib.util.find_spec("sentence_transformers") is None,
     reason="sentence-transformers not installed (rag-cloud extra)",
