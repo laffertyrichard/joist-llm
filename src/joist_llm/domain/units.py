@@ -32,6 +32,7 @@ def _normalize(text: str) -> str:
     for u, v in _UNICODE_FRACTIONS.items():
         s = s.replace(u, f" {v}")  # 9¾ -> "9 0.75"
     s = re.sub(r"\b(o\.?\s*c\.?|on\s+center)\b", "", s, flags=re.IGNORECASE)
+    s = re.sub(r"[.\s]+$", "", s)  # drop dangling punctuation left by o.c. stripping
     return s.strip()
 
 
@@ -55,18 +56,20 @@ def parse_dimension(text: str | None) -> Dimension | None:
         return None
     raw = str(text).strip()
     s = _normalize(raw)
+    try:
+        # feet (and optional inches): 14'  /  14'-6"  /  14' 6"
+        m = re.search(r"(\d+(?:\.\d+)?)\s*'\s*[- ]?\s*([\d.\s/]+?)?\s*\"?\s*$", s)
+        if m and "'" in s:
+            feet = float(m.group(1))
+            inch = _num(m.group(2))
+            return Dimension(inches=feet * 12.0 + inch, raw=raw)
 
-    # feet (and optional inches): 14'  /  14'-6"  /  14' 6"
-    m = re.search(r"(\d+(?:\.\d+)?)\s*'\s*[- ]?\s*([\d.\s/]+?)?\s*\"?\s*$", s)
-    if m and "'" in s:
-        feet = float(m.group(1))
-        inch = _num(m.group(2))
-        return Dimension(inches=feet * 12.0 + inch, raw=raw)
-
-    # bare inches: 6"  /  9 3/4"  /  9 0.75" (normalized from 9¾)  /  3/4"
-    m = re.search(r"([\d][\d.\s/]*?)\s*\"", s)
-    if m:
-        return Dimension(inches=_num(m.group(1)), raw=raw)
+        # bare inches: 6"  /  9 3/4"  /  9 0.75" (normalized from 9¾)  /  3/4"
+        m = re.search(r"([\d][\d.\s/]*?)\s*\"", s)
+        if m:
+            return Dimension(inches=_num(m.group(1)), raw=raw)
+    except (ValueError, ZeroDivisionError):
+        return None
 
     return None
 
@@ -79,7 +82,10 @@ def parse_size_pair(text: str | None) -> tuple[Dimension, Dimension] | None:
     m = re.search(r"([\d.\s/]+?)\s*[x×]\s*([\d.\s/]+)", s)
     if not m:
         return None
-    a, b = _num(m.group(1)), _num(m.group(2))
+    try:
+        a, b = _num(m.group(1)), _num(m.group(2))
+    except (ValueError, ZeroDivisionError):
+        return None
     if a == 0.0 or b == 0.0:
         return None
     raw = str(text).strip()
