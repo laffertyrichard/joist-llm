@@ -41,8 +41,8 @@ def test_parse_documents_caches_in_scope_only(tmp_path):
 
     stats = parse_documents(tmp_path, cache, parser)
     assert stats["parsed"] == 1
-    assert (cache / "2513R_a" / "prop.md").read_text().startswith("fake markdown")
-    assert not (cache / "2513R_a" / "inv.md").exists()
+    assert (cache / "2513R_a" / "contract_proposal" / "prop.pdf.md").read_text().startswith("fake markdown")
+    assert not (cache / "2513R_a" / "invoices" / "inv.pdf.md").exists()
 
 
 def test_parse_documents_skips_cached(tmp_path):
@@ -62,7 +62,7 @@ def test_parse_documents_falls_back_on_failure(tmp_path):
     fallback = FakeParser(text="local fallback")
     stats = parse_documents(tmp_path, cache, primary, fallback=fallback)
     assert stats["parsed"] == 1
-    assert (cache / "2513R_a" / "spec.md").read_text().startswith("local fallback")
+    assert (cache / "2513R_a" / "arch_admin" / "spec.pdf.md").read_text().startswith("local fallback")
     assert stats["fallback_used"] == 1
 
 
@@ -90,3 +90,25 @@ def test_parse_documents_counts_failures_without_fallback(tmp_path):
     stats = parse_documents(tmp_path, cache, FakeParser(fail=True))  # no fallback
     assert stats["parsed"] == 0
     assert stats["failed"] == 1
+
+
+def test_parse_documents_distinguishes_same_stem_across_folders(tmp_path):
+    # same project + stem in two scope folders must NOT collide (both parsed)
+    _make_doc(tmp_path, "2513R_a", "bid_docs", "spec.pdf")
+    _make_doc(tmp_path, "2513R_a", "arch_admin", "spec.pdf")
+    cache = tmp_path / "_derived" / "rag_parsed"
+    stats = parse_documents(tmp_path, cache, FakeParser())
+    assert stats["parsed"] == 2
+    assert (cache / "2513R_a" / "bid_docs" / "spec.pdf.md").exists()
+    assert (cache / "2513R_a" / "arch_admin" / "spec.pdf.md").exists()
+
+
+def test_parse_documents_distinguishes_same_stem_different_suffix(tmp_path):
+    # pdf + docx with identical stem in one folder must NOT collide
+    _make_doc(tmp_path, "2513R_a", "contract_proposal", "deal.pdf")
+    _make_doc(tmp_path, "2513R_a", "contract_proposal", "deal.docx")
+    cache = tmp_path / "_derived" / "rag_parsed"
+    stats = parse_documents(tmp_path, cache, FakeParser())
+    assert stats["parsed"] == 2
+    assert (cache / "2513R_a" / "contract_proposal" / "deal.pdf.md").exists()
+    assert (cache / "2513R_a" / "contract_proposal" / "deal.docx.md").exists()

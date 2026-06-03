@@ -1,8 +1,9 @@
 import sqlite3
 from pathlib import Path
 
+from joist_llm.rag.extract import parse_documents
 from joist_llm.rag.index import build_index, retrieve
-from tests.rag.stubs import StubEmbedder
+from tests.rag.stubs import FakeParser, StubEmbedder
 
 
 def _parsed(root: Path, project: str, name: str, text: str):
@@ -67,3 +68,31 @@ def test_build_index_idempotent_and_preserves_foreign_tables(tmp_path):
         assert con.execute("SELECT sku FROM catalog").fetchone()[0] == "joist-2x10"
     finally:
         con.close()
+
+
+def _corpus_doc(root: Path, project: str, folder: str, name: str):
+    d = root / project / folder
+    d.mkdir(parents=True, exist_ok=True)
+    (d / name).write_text("doc bytes")
+
+
+def test_parse_to_index_to_retrieve_seam(tmp_path):
+    # parse_documents output must feed build_index directly; same-stem docs in two
+    # scope folders must survive end to end as two distinct, retrievable chunks.
+    corpus = tmp_path / "corpus"
+    _corpus_doc(corpus, "2513R_a", "bid_docs", "spec.pdf")
+    _corpus_doc(corpus, "2513R_a", "arch_admin", "spec.pdf")
+    cache = tmp_path / "_derived" / "rag_parsed"
+    pstats = parse_documents(corpus, cache, FakeParser(text="roof framing scope"))
+    assert pstats["parsed"] == 2
+
+    db = tmp_path / "construction.db"
+    emb = StubEmbedder()
+    n = build_index(cache, db, emb)
+    assert n == 2  # both docs chunked, neither silently dropped
+
+    hits = retrieve(db, "roof framing scope", emb, k=2)
+    assert len(hits) == 2
+    assert all(h["project"] == "2513R_a" for h in hits)  # project derivation survives nesting
+    names = sorted(Path(h["source_path"]).name for h in hits)
+    assert names == ["spec.pdf.md", "spec.pdf.md"]

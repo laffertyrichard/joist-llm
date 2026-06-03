@@ -73,6 +73,18 @@ def _in_scope(path: Path) -> bool:
     return bool(_SCOPE_FOLDERS & parts) and path.suffix.lower() in _DOC_SUFFIXES
 
 
+def _cache_path(root: Path, cache: Path, path: Path) -> Path:
+    """Cache target mirroring the doc's full relative path with `.md` appended.
+
+    Keeping the folder AND original suffix (not a flat `<project>/<stem>.md`) prevents
+    collisions where two in-scope docs share a stem — e.g. `spec.pdf` in both bid_docs
+    and arch_admin, or `spec.pdf` + `spec.docx` in one folder — which would otherwise
+    silently drop the second doc and mis-count the page budget.
+    """
+    rel = path.relative_to(root)
+    return cache / rel.parent / (rel.name + ".md")
+
+
 def _page_count(path: Path) -> int:
     """Best-effort page count for quota budgeting (1 for non-pdf / unreadable)."""
     if path.suffix.lower() != ".pdf":
@@ -91,8 +103,7 @@ def estimate_pages(root: Path, cache: Path) -> int:
     for path in sorted(root.rglob("*")):
         if not _in_scope(path):
             continue
-        project = path.relative_to(root).parts[0]
-        if (cache / project / (path.stem + ".md")).exists():
+        if _cache_path(root, cache, path).exists():
             continue
         total += _page_count(path)
     return total
@@ -113,8 +124,7 @@ def parse_documents(
     for path in sorted(root.rglob("*")):
         if not _in_scope(path):
             continue
-        project = path.relative_to(root).parts[0]
-        cache_path = cache / project / (path.stem + ".md")
+        cache_path = _cache_path(root, cache, path)
         if cache_path.exists():
             skipped_cached += 1
             continue
