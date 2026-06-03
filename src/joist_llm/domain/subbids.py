@@ -34,9 +34,16 @@ def parse_subbid_filename(name: str) -> SubBid | None:
     amount = None
     for tok in reversed(tokens):
         cleaned = tok.replace(",", "")
-        if _MONEY.match(tok) and any(c.isdigit() for c in tok) and len(cleaned) >= 3:
-            amount = float(cleaned)
-            break
+        if not (_MONEY.match(tok) and any(c.isdigit() for c in tok) and len(cleaned) >= 3):
+            continue
+        # Reject a bare integer (no ',' or '.') of 7+ digits: that is a YYYYMMDD
+        # date or a reference/order id misread as money (e.g. 20250918, 512596223),
+        # never a residential sub-bid amount. Real amounts in this corpus are always
+        # currency-formatted ("32,230.00"), so this can't reach a legitimate value.
+        if "." not in tok and "," not in tok and len(cleaned) >= 7:
+            continue
+        amount = float(cleaned)
+        break
     if amount is None:
         return None
     trade = tokens[0].lower()

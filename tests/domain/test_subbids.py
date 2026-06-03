@@ -25,6 +25,22 @@ def test_parse_trade_alias_and_artifact():
     assert parse_subbid_filename("x_weird_name.pdf") is None  # no amount -> unparseable
 
 
+def test_bare_date_or_id_token_is_not_an_amount():
+    # A bare 8-digit YYYYMMDD date (or long bare id) must not be misread as money;
+    # with no currency-formatted token present, the file is dropped, not guessed.
+    assert parse_subbid_filename("staking_ldg_20250918_09.18.25.pdf") is None
+    assert parse_subbid_filename("specsheets_build_512596223.pdf") is None
+    # A real formatted amount appearing after a date token is still recovered.
+    assert parse_subbid_filename("staking_ldg_20250918_6,239.00_09.18.25.pdf").amount == 6239.0
+
+
+def test_formatted_large_amount_survives():
+    # Boundary guard: the bare-integer rejection must NOT reject a comma/decimal
+    # formatted million-dollar amount (only bare unformatted ids/dates are dropped).
+    sb = parse_subbid_filename("sitework_apex_1,250,000.00_03.14.26.pdf")
+    assert sb.amount == 1250000.0
+
+
 def test_resolve_current_drops_superseded():
     bids = [
         SubBid(trade="tile", vendor="vbs", amount=210754.41, superseded=False, revision=False),
