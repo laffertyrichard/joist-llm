@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from pydantic import BaseModel
@@ -69,26 +70,24 @@ def build_subbid_reference(root: Path, db: Path) -> int:
                 bids.append(parsed)
     current = resolve_current(bids)
     db.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(db)
-    con.execute("DROP TABLE IF EXISTS subbid_priors")
-    con.execute(
-        "CREATE TABLE subbid_priors (trade TEXT, vendor TEXT, amount REAL, revision INTEGER)"
-    )
-    con.executemany(
-        "INSERT INTO subbid_priors VALUES (?,?,?,?)",
-        [(b.trade, b.vendor, b.amount, int(b.revision)) for b in current],
-    )
-    con.commit()
-    con.close()
+    with closing(sqlite3.connect(db)) as con:
+        con.execute("DROP TABLE IF EXISTS subbid_priors")
+        con.execute(
+            "CREATE TABLE subbid_priors (trade TEXT, vendor TEXT, amount REAL, revision INTEGER)"
+        )
+        con.executemany(
+            "INSERT INTO subbid_priors VALUES (?,?,?,?)",
+            [(b.trade, b.vendor, b.amount, int(b.revision)) for b in current],
+        )
+        con.commit()
     return len(current)
 
 
 def trade_priors(db: Path, trade: str) -> list[dict]:
-    con = sqlite3.connect(db)
-    con.row_factory = sqlite3.Row
-    cur = con.execute(
-        "SELECT * FROM subbid_priors WHERE trade = ? ORDER BY amount DESC", (trade.lower(),)
-    )
-    rows = [dict(r) for r in cur.fetchall()]
-    con.close()
+    with closing(sqlite3.connect(db)) as con:
+        con.row_factory = sqlite3.Row
+        cur = con.execute(
+            "SELECT * FROM subbid_priors WHERE trade = ? ORDER BY amount DESC", (trade.lower(),)
+        )
+        rows = [dict(r) for r in cur.fetchall()]
     return rows

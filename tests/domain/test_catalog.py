@@ -58,3 +58,25 @@ def test_build_and_query_catalog(tmp_path):
     assert row["cost_low"] == 610.0
     assert row["unit"] == "Monthly"
     assert query_catalog(db, "nonexistent") is None
+
+
+def _catalog_at(path, item, low, high):
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Item", "Cost (Low)", "Cost (High)", "Unit", "Markup"])
+    ws.append([item, low, high, "Monthly", 70])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(path)
+
+
+def test_build_catalog_dedup_winner_is_deterministic_across_files(tmp_path):
+    # Two projects define the same item at different costs (each appears once, a
+    # frequency tie). The sorted(rglob) walk fixes insertion order, so the winner
+    # is the lexicographically-first project's value, deterministically.
+    _catalog_at(tmp_path / "2513R_a" / "cost_catalog" / "c.xlsx", "Dumpster", 610, 610)
+    _catalog_at(tmp_path / "2599R_b" / "cost_catalog" / "c.xlsx", "Dumpster", 900, 900)
+    db = tmp_path / "construction.db"
+    assert build_catalog(tmp_path, db) == 1
+    row = query_catalog(db, "dumpster")
+    assert row["sources"] == 2
+    assert row["cost_low"] == 610.0  # 2513R_a sorts before 2599R_b

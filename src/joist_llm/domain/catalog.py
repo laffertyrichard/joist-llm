@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections import Counter
+from contextlib import closing
 from pathlib import Path
 
 import openpyxl
@@ -82,18 +83,17 @@ def dedupe_catalog(rows: list[dict]) -> list[dict]:
 
 def _write_catalog(db: Path, rows: list[dict]) -> int:
     db.parent.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(db)
-    con.execute("DROP TABLE IF EXISTS catalog")
-    con.execute(
-        "CREATE TABLE catalog (item_key TEXT PRIMARY KEY, item TEXT, cost_low REAL, "
-        "cost_high REAL, unit TEXT, markup REAL, sources INTEGER)"
-    )
-    con.executemany(
-        "INSERT OR REPLACE INTO catalog VALUES (:item_key,:item,:cost_low,:cost_high,:unit,:markup,:sources)",
-        rows,
-    )
-    con.commit()
-    con.close()
+    with closing(sqlite3.connect(db)) as con:
+        con.execute("DROP TABLE IF EXISTS catalog")
+        con.execute(
+            "CREATE TABLE catalog (item_key TEXT PRIMARY KEY, item TEXT, cost_low REAL, "
+            "cost_high REAL, unit TEXT, markup REAL, sources INTEGER)"
+        )
+        con.executemany(
+            "INSERT OR REPLACE INTO catalog VALUES (:item_key,:item,:cost_low,:cost_high,:unit,:markup,:sources)",
+            rows,
+        )
+        con.commit()
     return len(rows)
 
 
@@ -114,9 +114,8 @@ def build_catalog(root: Path, db: Path) -> int:
 
 
 def query_catalog(db: Path, item: str) -> dict | None:
-    con = sqlite3.connect(db)
-    con.row_factory = sqlite3.Row
-    cur = con.execute("SELECT * FROM catalog WHERE item_key = ?", (normalize_item(item),))
-    row = cur.fetchone()
-    con.close()
+    with closing(sqlite3.connect(db)) as con:
+        con.row_factory = sqlite3.Row
+        cur = con.execute("SELECT * FROM catalog WHERE item_key = ?", (normalize_item(item),))
+        row = cur.fetchone()
     return dict(row) if row else None
