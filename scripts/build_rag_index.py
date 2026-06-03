@@ -21,8 +21,12 @@ def main() -> None:
     ap.add_argument("--db", default="training-data/_derived/construction.db")
     args = ap.parse_args()
 
+    parsed = Path(args.parsed)
+    if not any(parsed.rglob("*.md")):
+        ap.error(f"no .md files under {parsed}; run parse_documents.py first")
+
     embedder = SentenceTransformerEmbedder()
-    n = build_index(Path(args.parsed), Path(args.db), embedder)
+    n = build_index(parsed, Path(args.db), embedder)
     print(f"indexed {n} chunks into {args.db}")
 
 

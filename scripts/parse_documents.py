@@ -46,6 +46,10 @@ def main() -> None:
     ap.add_argument("--max-pages", type=int, default=None)
     ap.add_argument("--max-docs", type=int, default=None)
     ap.add_argument("--estimate", action="store_true", help="count pages to parse, then exit")
+    ap.add_argument(
+        "--yes", action="store_true",
+        help="confirm an uncapped LlamaParse run (no --max-pages/--max-docs budget)",
+    )
     args = ap.parse_args()
 
     root, cache = Path(args.root), Path(args.cache)
@@ -59,6 +63,14 @@ def main() -> None:
         primary: object = local
         fallback = None
     else:
+        if not os.environ.get("LLAMA_CLOUD_API_KEY"):
+            ap.error("LLAMA_CLOUD_API_KEY is unset; set it or use --parser pypdf")
+        if args.max_pages is None and args.max_docs is None and not args.yes:
+            ap.error(
+                "refusing an uncapped LlamaParse run (spends quota, uploads client "
+                "docs). Set --max-pages/--max-docs, pass --yes to run uncapped, or "
+                "--estimate to dry-run."
+            )
         primary = LlamaParseParser(api_key=os.environ.get("LLAMA_CLOUD_API_KEY"))
         fallback = local
 
