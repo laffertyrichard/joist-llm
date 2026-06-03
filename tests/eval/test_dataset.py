@@ -36,6 +36,7 @@ def test_build_validates_dedups_and_writes(tmp_path):
 
     assert manifest["n_items"] == 1
     assert manifest["n_dropped"] == 1
+    assert manifest["n_deduped"] == 1
     assert manifest["by_type"] == {"takeoff": 1}
     assert len(manifest["checksum"]) == 64
 

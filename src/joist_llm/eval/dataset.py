@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from collections import Counter
 from pathlib import Path
 
@@ -33,6 +34,7 @@ def build_eval_set(root: Path, out: Path) -> dict:
     """Walk root for trainable sheets -> validated, deduped eval.jsonl + manifest."""
     seen: dict[str, EvalItem] = {}
     dropped = 0
+    n_deduped = 0
     by_type: Counter = Counter()
 
     for path in sorted(root.rglob("*")):
@@ -40,7 +42,8 @@ def build_eval_set(root: Path, out: Path) -> dict:
             continue
         try:
             rows = iter_eval_rows(path)
-        except Exception:  # corrupt / locked workbook
+        except Exception as exc:  # corrupt / locked workbook
+            logging.warning("skipping unreadable workbook %s: %s", path, exc)
             continue
         project = path.relative_to(root).parts[0]
         for row in rows:
@@ -51,6 +54,7 @@ def build_eval_set(root: Path, out: Path) -> dict:
             norm = _norm_scope(row["scope"])
             item_id = _item_id(row["sheet_type"], norm)
             if item_id in seen:
+                n_deduped += 1
                 continue
             parsed = parse_dimension(unit) if unit else None
             seen[item_id] = EvalItem(
@@ -70,14 +74,15 @@ def build_eval_set(root: Path, out: Path) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     lines = [it.model_dump_json() for it in items]
     content = "\n".join(lines) + ("\n" if lines else "")
-    (out / "eval.jsonl").write_text(content)
-    checksum = hashlib.sha256(content.encode()).hexdigest()
+    (out / "eval.jsonl").write_text(content, encoding="utf-8", newline="\n")
+    checksum = hashlib.sha256(content.encode("utf-8")).hexdigest()
 
     manifest = {
         "n_items": len(items),
         "by_type": dict(by_type),
         "n_dropped": dropped,
+        "n_deduped": n_deduped,
         "checksum": checksum,
     }
-    (out / "eval_manifest.json").write_text(json.dumps(manifest, indent=2))
+    (out / "eval_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest
