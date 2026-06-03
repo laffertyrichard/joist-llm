@@ -36,8 +36,12 @@ data, not a new trainable category.
 
 ### Phase C — Retrieval + deterministic tools (now)
 
-Self-contained and fully local (no cloud, no platform-DB coupling): local files +
-SQLite + a local vector store, served alongside the existing MLX stack.
+Local storage + serving (no platform-DB coupling): local files + SQLite + a local
+vector store, served alongside the existing MLX stack. **Amended 2026-06-03:**
+document *parsing* may use LlamaParse (cloud) — client docs egress to LlamaIndex,
+an accepted tradeoff for parse quality (see
+`2026-06-03-phase-c-rag-eval-followups-design.md`). No client PII reaches **git**:
+all artifacts stay under the gitignored `_derived/`.
 
 1. **Canonical cost catalog.** Dedupe the ~64.6k near-duplicate catalog rows into
    one `item → cost_low/high + unit + markup` table (SQLite). Single source of
@@ -100,9 +104,12 @@ Wired into the opencode agents as tools/retrieval, preserving the think-ON guard
 
 ## Open decisions / risks
 
-- **Embedding model choice** (local): MLX/GGUF embedder vs sentence-transformers on
-  MPS — decide in the implementation plan.
-- **Vector store**: sqlite-vec (keeps everything in SQLite) vs LanceDB — decide in plan.
+- **Embedding model choice** — RESOLVED: sentence-transformers on MPS
+  (`BAAI/bge-small-en-v1.5`). See the RAG/eval follow-ups design.
+- **Vector store** — RESOLVED: sqlite-vec, tables in the existing `construction.db`.
+- **Document parsing** — RESOLVED: LlamaParse (cloud) primary + local `pypdf`
+  fallback, cached under `_derived/rag_parsed/` (see privacy amendment above).
 - **Catalog dedup key**: exact item-name match vs fuzzy — needs a spike on real rows.
+  (Foundation shipped exact-match; fuzzy remains a future spike.)
 - **Risk:** pair-manufacturing may not reach ~2–3k clean pairs cheaply; if so, A
   stays at "eval set only" and C carries the outcome. That is an acceptable landing.
