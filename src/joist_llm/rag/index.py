@@ -38,6 +38,12 @@ def build_index(
         for ordinal, piece in enumerate(chunk_text(text, chunk_size, overlap)):
             chunks.append((project, str(md), ordinal, piece))
 
+    vectors = embedder.embed([c[3] for c in chunks]) if chunks else []
+    if len(vectors) != len(chunks):
+        raise ValueError(
+            f"embedder returned {len(vectors)} vectors for {len(chunks)} chunks"
+        )
+
     db.parent.mkdir(parents=True, exist_ok=True)
     con = _connect(db)
     try:
@@ -48,7 +54,6 @@ def build_index(
             "source_path TEXT, ordinal INTEGER, text TEXT)"
         )
         con.execute(f"CREATE VIRTUAL TABLE rag_vec USING vec0(embedding float[{embedder.dim}])")
-        vectors = embedder.embed([c[3] for c in chunks]) if chunks else []
         for (project, source_path, ordinal, text), vec in zip(chunks, vectors):
             cur = con.execute(
                 "INSERT INTO rag_chunks (project, source_path, ordinal, text) VALUES (?,?,?,?)",
@@ -65,7 +70,10 @@ def build_index(
 
 
 def retrieve(db: Path, query: str, embedder: Embedder, k: int = 5) -> list[dict]:
-    """Return the k nearest chunks to `query` with provenance and distance score."""
+    """Return the k nearest chunks to `query` with provenance and distance score.
+
+    Raises sqlite3.OperationalError if the index has not been built yet (no rag_* tables).
+    """
     con = _connect(db)
     try:
         con.row_factory = sqlite3.Row
