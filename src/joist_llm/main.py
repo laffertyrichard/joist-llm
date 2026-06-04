@@ -66,7 +66,7 @@ async def query(request: QueryRequest) -> QueryResponse:
 
 @app.post("/chat", response_model=None)
 async def chat(request: ChatRequest) -> CompletionResult | StreamingResponse:
-    return await handle_chat(request, get_provider(), get_router())
+    return await handle_chat(request, get_provider(), get_router(), get_retriever())
 
 
 @app.post("/transform", response_model=TransformResponse)

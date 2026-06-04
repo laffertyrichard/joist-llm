@@ -1,18 +1,21 @@
 """Integration tests for endpoints. Requires Ollama running with configured models."""
 
+import json
 from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
+from fastapi.responses import StreamingResponse
 from httpx import ASGITransport, AsyncClient
 
 from joist_llm.config import Settings
+from joist_llm.endpoints.chat import handle_chat
 from joist_llm.endpoints.query import handle_query
 from joist_llm.main import app
 from joist_llm.rag.index import build_index
 from joist_llm.rag.service import Retriever
 from joist_llm.routing import ModelRouter
-from joist_llm.schemas import CompletionResult, QueryRequest
+from joist_llm.schemas import ChatRequest, CompletionResult, QueryRequest
 from tests.rag.stubs import StubEmbedder
 
 
@@ -151,3 +154,77 @@ async def test_transform_converts_text_to_json(client):
     data = resp.json()
     assert "transformed" in data
     assert isinstance(data["transformed"], dict)
+
+
+class _RecordingChatProvider:
+    def __init__(self):
+        self.system = ""
+
+    async def complete(self, messages, model, temperature=0.7, json_mode=False):
+        self.system = next((m.content for m in messages if m.role == "system"), "")
+        return CompletionResult(content="answer", model=model)
+
+    async def stream(self, messages, model, temperature=0.7):
+        self.system = next((m.content for m in messages if m.role == "system"), "")
+        yield "answer"
+
+
+async def test_chat_injects_retrieved_context_into_system_prompt(tmp_path):
+    retriever = Retriever(_query_db(tmp_path), StubEmbedder(), top_k=1)
+    provider = _RecordingChatProvider()
+    result = await handle_chat(
+        ChatRequest(
+            messages=[{"role": "user", "content": "joist deflection limits"}],
+            stream=False,
+        ),
+        provider,
+        ModelRouter(Settings()),
+        retriever,
+    )
+    assert "structural steel joist deflection" in provider.system  # grounding reached system msg
+    assert result.grounded is True and result.sources
+
+
+async def test_chat_streaming_emits_token_then_sources_then_done(tmp_path):
+    retriever = Retriever(_query_db(tmp_path), StubEmbedder(), top_k=1)
+    provider = _RecordingChatProvider()
+    response = await handle_chat(
+        ChatRequest(
+            messages=[{"role": "user", "content": "joist deflection limits"}],
+            stream=True,
+        ),
+        provider,
+        ModelRouter(Settings()),
+        retriever,
+    )
+    assert isinstance(response, StreamingResponse)
+    raw = [c.decode() if isinstance(c, bytes) else c async for c in response.body_iterator]
+    token_events = [e for e in raw if '"token"' in e]
+    sources_events = [e for e in raw if '"sources"' in e]
+    assert token_events
+    assert len(sources_events) == 1
+    sources_data = json.loads(sources_events[0].removeprefix("data: ").strip())
+    assert sources_data["sources"]
+    assert sources_data["sources"][0]["project"] == "p"
+    assert sources_data["grounded"] is True
+    token_idx = max(raw.index(e) for e in token_events)
+    sources_idx = raw.index(sources_events[0])
+    done_idx = raw.index("data: [DONE]\n\n")
+    assert token_idx < sources_idx < done_idx
+
+
+async def test_chat_streaming_ungrounded_emits_empty_sources(tmp_path):
+    retriever = Retriever(_query_db(tmp_path), StubEmbedder(), top_k=1)
+    provider = _RecordingChatProvider()
+    response = await handle_chat(
+        ChatRequest(messages=[{"role": "assistant", "content": "hi"}], stream=True),
+        provider,
+        ModelRouter(Settings()),
+        retriever,
+    )
+    raw = [c.decode() if isinstance(c, bytes) else c async for c in response.body_iterator]
+    sources_events = [e for e in raw if '"sources"' in e]
+    assert len(sources_events) == 1
+    data = json.loads(sources_events[0].removeprefix("data: ").strip())
+    assert data["sources"] == []
+    assert data["grounded"] is False
