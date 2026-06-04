@@ -28,7 +28,7 @@ def test_page_count(blank_pdf: Path) -> None:
 def test_render_page_returns_image(blank_pdf: Path) -> None:
     img = render_page(blank_pdf, 1, dpi=100)
     assert isinstance(img, Image.Image)
-    # 612pt @ 100dpi = 850px long side, under the 2048 ceiling -> unscaled
+    # 612pt @ 100dpi = 850px wide, 1100px tall; long side 1100 < 2048 ceiling -> unscaled
     assert max(img.size) == 1100
 
 
