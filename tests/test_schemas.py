@@ -1,13 +1,10 @@
 from joist_llm.schemas import (
     ChatMessage,
-    ChatRequest,
     CompletionResult,
     ParseRequest,
     ParseResponse,
     QueryRequest,
     QueryResponse,
-    TransformRequest,
-    TransformResponse,
 )
 
 
@@ -62,3 +59,14 @@ def test_query_response_round_trip():
         model="qwen2.5:7b",
     )
     assert resp.answer["cost"] == 28000
+
+
+def test_query_response_provenance_defaults():
+    r = QueryResponse(answer={"answer": "x"}, raw_response="{}", model="m")
+    assert r.sources == []
+    assert r.grounded is True
+    r2 = QueryResponse(
+        answer={}, raw_response="{}", model="m", sources=[{"project": "p"}], grounded=False
+    )
+    assert r2.sources == [{"project": "p"}]
+    assert r2.grounded is False

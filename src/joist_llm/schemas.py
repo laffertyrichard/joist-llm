@@ -55,3 +55,5 @@ class QueryResponse(BaseModel):
     answer: dict[str, Any]
     raw_response: str
     model: str
+    sources: list[dict[str, Any]] = []
+    grounded: bool = True
