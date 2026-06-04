@@ -231,6 +231,16 @@ def test_gold_beats_noisy_silver_when_local_is_correct() -> None:
 def test_markdown_similarity_is_ratio() -> None:
     assert markdown_similarity("abcd", "abcd") == 1.0
     assert 0.0 <= markdown_similarity("abcd", "abxy") < 1.0
+
+
+def test_num_f1_isolates_numeric_signal() -> None:
+    """num_f1 ignores prose words so a numeric OCR error is not swamped by matching
+    boilerplate text — this is the signal that decides keep/kill on OCR-hard docs."""
+    boilerplate = "the contractor shall provide materials per the approved drawings "
+    a = boilerplate + "total $250,000.00"
+    b = boilerplate + "total $260,000.00"  # one wrong digit amid identical prose
+    sc = fact_f1(a, b)
+    assert sc["num_f1"] < sc["f1"]  # numeric-only metric is harsher, not diluted
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -291,21 +301,35 @@ def extract_facts(md: str) -> set[str]:
     return facts
 
 
+def _f1(a: set[str], b: set[str]) -> float:
+    if not a and not b:
+        return 1.0
+    inter = len(a & b)
+    p = inter / len(a) if a else 0.0
+    r = inter / len(b) if b else 0.0
+    return (2 * p * r / (p + r)) if (p + r) else 0.0
+
+
 def fact_f1(local_md: str, silver_md: str) -> dict:
     """Precision/recall/F1 of the local fact bag against the silver fact bag.
     Two empty parses agree perfectly (1.0); an empty local vs non-empty silver = 0.0.
+    `num_f1` is the same metric over numeric/currency/date/code facts only (prose
+    words excluded) so a numeric OCR error is not diluted by matching boilerplate —
+    the discriminating signal on OCR-hard docs.
     """
     a, b = extract_facts(local_md), extract_facts(silver_md)
     if not a and not b:
-        return {"precision": 1.0, "recall": 1.0, "f1": 1.0,
+        return {"precision": 1.0, "recall": 1.0, "f1": 1.0, "num_f1": 1.0,
                 "local_facts": 0, "silver_facts": 0, "overlap": 0}
     inter = a & b
     precision = len(inter) / len(a) if a else 0.0
     recall = len(inter) / len(b) if b else 0.0
     f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) else 0.0
+    num_a = {f for f in a if not f.startswith("w:")}
+    num_b = {f for f in b if not f.startswith("w:")}
     return {"precision": round(precision, 4), "recall": round(recall, 4),
-            "f1": round(f1, 4), "local_facts": len(a), "silver_facts": len(b),
-            "overlap": len(inter)}
+            "f1": round(f1, 4), "num_f1": round(_f1(num_a, num_b), 4),
+            "local_facts": len(a), "silver_facts": len(b), "overlap": len(inter)}
 
 
 def markdown_similarity(a: str, b: str) -> float:
@@ -387,7 +411,25 @@ def test_build_manifest_classifies_blank_pdf_as_ocr_hard(tmp_path: Path) -> None
     hard = [d for d in manifest["docs"] if d["tier"] == "ocr_hard"]
     assert len(hard) == 1
     assert hard[0]["source"].endswith("scan.pdf")
+    assert hard[0]["id"] == "(01) proj/bid_docs/scan.pdf"
     assert manifest["counts"]["ocr_hard"] == 1
+
+
+def test_unreadable_pdf_excluded_not_counted_ocr_hard(tmp_path: Path) -> None:
+    """A corrupt PDF (pypdf raises) goes to `unreadable`, never `ocr_hard`, even when
+    a silver label exists — mirrors the recon scan's parse-error bucket."""
+    root = tmp_path / "training-data"
+    cache = root / "_derived" / "rag_parsed"
+    src_dir = root / "(01) proj" / "bid_docs"
+    src_dir.mkdir(parents=True)
+    (src_dir / "corrupt.pdf").write_bytes(b"%PDF-1.4 this is not a real pdf")
+    sp = cache / "(01) proj" / "bid_docs" / "corrupt.pdf.md"
+    sp.parent.mkdir(parents=True)
+    sp.write_text("# Real silver content here, plenty of bytes.\n" * 5)
+
+    manifest = build_manifest(root, cache, sample_size=0, gold_size=0)
+    assert manifest["counts"]["ocr_hard"] == 0
+    assert manifest["counts"]["unreadable"] == 1
 ```
 
 - [ ] **Step 2: Run test to verify it fails**
@@ -450,18 +492,22 @@ def _folder_of(path: Path) -> str:
     return "other"
 
 
-def _local_text(path: Path) -> str:
+def _local_text(path: Path) -> str | None:
+    """Local pypdf/docx text, or None if the parser could not open the file at all
+    (a parse-error — distinct from a successfully-opened but text-less scan)."""
     parser = DocxParser() if path.suffix.lower() == ".docx" else PypdfParser()
     try:
         return parser.to_markdown(path)
     except Exception:
-        return ""  # unreadable; treated below
+        return None
 
 
 def build_manifest(root: Path, cache: Path, sample_size: int = 60, gold_size: int = 25,
                    min_bytes: int = 50) -> dict:
-    """Classify in-scope sources into ocr_hard / text_layer, draw a stratified
-    sample + gold candidates, and assemble the manifest dict."""
+    """Three-way classification mirroring the recon scan: parse-error/fully-failed
+    -> unreadable (excluded); pypdf-empty + silver-content -> ocr_hard; both have
+    text -> text_layer (sampled into Tier C). Then draw a stratified sample + gold
+    candidates and assemble the manifest."""
     ocr_hard: list[dict] = []
     text_layer: list[dict] = []
     unreadable = 0
@@ -472,10 +518,13 @@ def build_manifest(root: Path, cache: Path, sample_size: int = 60, gold_size: in
         sp = silver_path(src, root, cache)
         silver_text = sp.read_text(encoding="utf-8", errors="ignore") if sp.exists() else ""
         local_text = _local_text(src)
-        if not local_text and not silver_text.strip():
+        # parse-error, or text-less AND silver-less (fully-failed) -> excluded.
+        if local_text is None or (len(local_text.strip()) < min_bytes
+                                  and len(silver_text.strip()) < min_bytes):
             unreadable += 1
             continue
         rec = {
+            "id": str(src.relative_to(root)),
             "source": str(src),
             "silver": str(sp),
             "folder": _folder_of(src),
@@ -484,7 +533,7 @@ def build_manifest(root: Path, cache: Path, sample_size: int = 60, gold_size: in
         if is_ocr_hard(local_text, silver_text, min_bytes):
             rec["tier"] = "ocr_hard"
             ocr_hard.append(rec)
-        elif silver_text.strip():
+        elif len(silver_text.strip()) >= min_bytes:
             text_layer.append(rec)
 
     sample = _stratified(text_layer, sample_size)
@@ -654,17 +703,44 @@ from benchmarks.run_benchmarks import RESULTS_DIR, load_prompt  # noqa: E402
 from benchmarks.run_vision_mlx import DEFAULT_MODEL, run_one  # noqa: E402
 
 MANIFEST = Path(__file__).parent / "prompts" / "ocr_eval_manifest.json"
+GOLD_DIR = Path(__file__).parent / "prompts" / "ocr_gold"
 
 
 def log(msg: str) -> None:
     print(f"[{datetime.now():%H:%M:%S}] {msg}", flush=True)
 
 
-def score_doc(local_md: str, silver_path: Path) -> dict:
-    """Score one doc's joined local markdown against its silver label."""
-    silver_md = silver_path.read_text(encoding="utf-8", errors="ignore") if silver_path.exists() else ""
+def gold_path_for(doc_id: str, gold_dir: Path) -> Path:
+    """Human-verified gold markdown for a doc id (slashes flattened to '__')."""
+    return gold_dir / (doc_id.replace("/", "__") + ".md")
+
+
+def _read(p: Path) -> str:
+    return p.read_text(encoding="utf-8", errors="ignore") if p.exists() else ""
+
+
+def score_doc(local_md: str, silver_path: Path, gold_path: Path | None = None) -> dict:
+    """Score local markdown against the silver label, and — when a hand-verified gold
+    file exists — ALSO against gold for both local and silver. The gold comparison is
+    the spec-required calibration: it shows whether silver-agreement tracks truth and
+    whether the local model beats LlamaParse on the hard cases."""
+    silver_md = _read(silver_path)
     out = fact_f1(local_md, silver_md)
     out["md_similarity"] = markdown_similarity(local_md, silver_md)
+    if gold_path is not None and gold_path.exists():
+        gold_md = _read(gold_path)
+        local_vs_gold = fact_f1(local_md, gold_md)
+        silver_vs_gold = fact_f1(silver_md, gold_md)
+        out["has_gold"] = True
+        out["local_vs_gold_f1"] = local_vs_gold["f1"]
+        out["local_vs_gold_num_f1"] = local_vs_gold["num_f1"]
+        out["silver_vs_gold_f1"] = silver_vs_gold["f1"]
+        out["silver_vs_gold_num_f1"] = silver_vs_gold["num_f1"]
+        # > 0 means the LOCAL parse is closer to truth than LlamaParse on this doc.
+        out["local_minus_silver_vs_gold"] = round(
+            local_vs_gold["f1"] - silver_vs_gold["f1"], 4)
+    else:
+        out["has_gold"] = False
     return out
 
 
@@ -695,6 +771,8 @@ def main() -> int:
     ap.add_argument("--dpi", type=int, default=200)
     ap.add_argument("--max-side", type=int, default=2048)
     ap.add_argument("--timeout", type=int, default=300)
+    ap.add_argument("--gold-dir", default=str(GOLD_DIR),
+                    help="dir of hand-verified gold .md for the calibration tier")
     args = ap.parse_args()
 
     manifest = json.loads(Path(args.manifest).read_text())
@@ -725,18 +803,31 @@ def main() -> int:
         local_md, cells = transcribe_doc(
             args.model, source, prompt, dpi=args.dpi, max_side=args.max_side,
             max_pages=args.max_pages, timeout_s=args.timeout)
-        sc = score_doc(local_md, Path(d["silver"]))
+        gp = gold_path_for(d["id"], Path(args.gold_dir))
+        sc = score_doc(local_md, Path(d["silver"]), gp)
         page_errors = sum(1 for c in cells if c["error"])
         row = {**d, **sc, "pages_run": len(cells), "page_errors": page_errors,
                "cells": cells}
         results.append(row)
-        print(f"f1={sc['f1']} sim={sc['md_similarity']} page_err={page_errors}")
+        gold_note = f" gold_delta={sc['local_minus_silver_vs_gold']}" if sc["has_gold"] else ""
+        print(f"f1={sc['f1']} num_f1={sc['num_f1']} sim={sc['md_similarity']} "
+              f"page_err={page_errors}{gold_note}")
 
     ok = [r for r in results if "f1" in r]
     mean_f1 = round(sum(r["f1"] for r in ok) / len(ok), 4) if ok else 0.0
+    mean_num_f1 = round(sum(r["num_f1"] for r in ok) / len(ok), 4) if ok else 0.0
+    gold_rows = [r for r in ok if r.get("has_gold")]
     print("\n" + "=" * 70)
     print(f"OCR-SUITE (MLX) — {args.model}  tier={args.tier}")
-    print(f"  docs scored: {len(ok)}/{len(docs)} (of {total} in tier)   mean F1: {mean_f1}")
+    print(f"  docs scored: {len(ok)}/{len(docs)} (of {total} in tier)")
+    print(f"  mean F1: {mean_f1}   mean num_F1: {mean_num_f1}")
+    if gold_rows:
+        local_wins = sum(1 for r in gold_rows if r["local_minus_silver_vs_gold"] > 0)
+        mean_lvg = round(sum(r["local_vs_gold_f1"] for r in gold_rows) / len(gold_rows), 4)
+        mean_svg = round(sum(r["silver_vs_gold_f1"] for r in gold_rows) / len(gold_rows), 4)
+        print(f"  GOLD calibration ({len(gold_rows)} docs): "
+              f"local-vs-gold {mean_lvg} | silver(LlamaParse)-vs-gold {mean_svg} | "
+              f"local beats LlamaParse on {local_wins}/{len(gold_rows)}")
     print("=" * 70)
 
     RESULTS_DIR.mkdir(exist_ok=True)
@@ -745,7 +836,8 @@ def main() -> int:
     out.write_text(json.dumps({
         "runtime": "mlx-vlm", "model": args.model, "tier": args.tier,
         "tier_total": total, "docs_run": len(docs), "dpi": args.dpi,
-        "max_pages": args.max_pages, "mean_f1": mean_f1, "results": results,
+        "max_pages": args.max_pages, "mean_f1": mean_f1, "mean_num_f1": mean_num_f1,
+        "gold_docs": len(gold_rows), "results": results,
     }, indent=1))
     print(f"saved: {out}")
     return 0
@@ -779,6 +871,20 @@ def test_score_doc_against_silver(tmp_path: Path) -> None:
 def test_score_doc_missing_silver_is_zero(tmp_path: Path) -> None:
     out = score_doc("some text 123", tmp_path / "nope.md")
     assert out["f1"] == 0.0
+    assert out["has_gold"] is False
+
+
+def test_score_doc_gold_surfaces_local_beating_silver(tmp_path: Path) -> None:
+    """When local matches gold and silver has an OCR digit error, the calibration
+    delta is positive (local closer to truth than LlamaParse)."""
+    silver = tmp_path / "doc.pdf.md"
+    silver.write_text("Amount due $1,260.00 on 03/18/25.")  # OCR misread
+    gold = tmp_path / "doc.gold.md"
+    gold.write_text("Amount due $1,250.00 on 03/18/25.")  # truth
+    local = "Amount due $1,250.00 on 03/18/25."  # local read it right
+    out = score_doc(local, silver, gold)
+    assert out["has_gold"] is True
+    assert out["local_minus_silver_vs_gold"] > 0
 
 
 @pytest.mark.slow
@@ -827,8 +933,14 @@ operational (spends time/GPU), not a code change — no new tests.
 - [ ] **Step 1: Generate the real manifest**
 
 Run: `python benchmarks/build_ocr_eval_set.py --sample 60 --gold 25`
-Expected: prints `counts: {'ocr_hard': 505, ...}` (matches the spec's measured scan)
-and writes `benchmarks/prompts/ocr_eval_manifest.json`.
+Expected: prints `counts: {'ocr_hard': ~500, 'unreadable': ~31, ...}` and writes
+`benchmarks/prompts/ocr_eval_manifest.json`. Note the builder's `ocr_hard` is
+slightly below the recon scan's raw **505 pypdf-empty** count: the builder applies
+the stricter spec definition (pypdf-empty **AND** silver has content), so the ~5
+fully-failed-silver docs and the 26 parse-errors land in `unreadable` instead.
+Sanity-check the printed `ocr_hard + unreadable + (text_layer)` reconciles against
+2,702 in-scope sources; if `ocr_hard` is far from ~500, stop and investigate before
+spending GPU time.
 
 - [ ] **Step 2: Verify the full fast test suite is green**
 
@@ -859,13 +971,26 @@ Expected: one `ocr-suite-mlx-<ts>.json` per run with a `mean_f1` and per-doc row
 
 - [ ] **Step 5: Hand-verify the gold anchor (calibration)**
 
-For the ~25 gold candidates flagged in the manifest, create human-verified markdown
-under `benchmarks/prompts/ocr_gold/<doc-id>.md` (transcribe the source by hand /
-correct the silver). Then compare, for each model, `fact_f1(local, gold)` vs
-`fact_f1(silver, gold)` to confirm whether silver-agreement tracks truth and whether
-any local model beats LlamaParse on the OCR-hard cases. Record findings in
-`docs/` (a new `ocr-benchmark-findings.md`), mirroring the reasoning/cleanup-suite
-findings write-ups.
+For the ~25 docs flagged `"gold_candidate": true` in the manifest, create
+human-verified markdown under `benchmarks/prompts/ocr_gold/` named by the doc `id`
+with slashes flattened to `__` and `.md` appended — i.e.
+`gold_path_for(doc["id"], GOLD_DIR)` (e.g. id `(01) proj/bid_docs/scan.pdf` →
+`benchmarks/prompts/ocr_gold/(01) proj__bid_docs__scan.pdf.md`). Transcribe the
+source by hand or correct the silver to truth.
+
+Then the runner scores the calibration automatically — `score_doc` detects the gold
+file and emits `local_vs_gold_f1`, `silver_vs_gold_f1`, and
+`local_minus_silver_vs_gold` per doc, plus a `GOLD calibration` summary line. Run:
+
+```bash
+python benchmarks/run_ocr_mlx.py --model <model-id> --tier gold_candidate --max-pages 8
+```
+Expected: a `GOLD calibration (N docs): local-vs-gold X | silver(LlamaParse)-vs-gold
+Y | local beats LlamaParse on K/N` line. This is the spec's required validation:
+if `Y` (silver-vs-gold) is well below 1.0, silver is noisy and raw silver-agreement
+under-credits accurate local models; `K > 0` means a local model already beats
+LlamaParse on those docs. Record findings in a new `docs/ocr-benchmark-findings.md`,
+mirroring the reasoning/cleanup-suite write-ups.
 
 ---
 
@@ -873,11 +998,11 @@ findings write-ups.
 
 **Spec coverage:**
 - Renderer (pypdfium2, per-page, downscale-to-ceiling) → Task 1. ✓
-- Field/content-agreement metric + diagnostic similarity → Task 2. ✓
-- Gold anchor (validate proxy, surface local-beats-silver) → Task 2 test + Task 6 Step 5. ✓
-- OCR-hard recompute + stratified sample + silver mapping → Task 3. ✓
+- Field/content-agreement metric + numeric sub-F1 + diagnostic similarity → Task 2. ✓
+- Gold anchor as an EXECUTABLE dual-scoring path (`score_doc` loads gold by `id`, emits local-vs-gold, silver-vs-gold, and the beat-LlamaParse delta; runner prints a calibration summary) → Task 2 test + Task 5 (`score_doc`, `gold_path_for`) + Task 6 Step 5. ✓
+- OCR-hard recompute (three-way split mirroring the recon scan) + stratified sample + silver mapping + stable `id` → Task 3. ✓
 - Tier B explicit logged budget / no silent truncation → Task 5 (`CAP:` log) + Task 6 Step 4. ✓
-- 26 unreadable PDFs excluded → Task 3 (`unreadable` count, skipped). ✓
+- Parse-errors / fully-failed silver excluded to `unreadable`, never miscounted as OCR-hard → Task 3 (`_local_text` returns None; exclusion branch) + its test. ✓
 - Model roster, smoke-test-before-full-run, drop-with-note → Task 6 Steps 3–4. ✓
 - One page per subprocess bounds memory → Task 5 (`run_one` per page). ✓
 - Error handling (timeout/exit/no-result → failure cell) → inherited from `run_one`; per-page errors counted in Task 5. ✓
@@ -885,4 +1010,4 @@ findings write-ups.
 
 **Placeholder scan:** No TBD/TODO; every code step shows complete code; commands have expected output. ✓
 
-**Type consistency:** `fact_f1`/`score_doc` return dicts with `f1`; runner reads `r["answer"]`/`r["error"]`/`r["wall_s"]`/`r["stats"]` exactly as `run_vision_mlx.run_one` returns them; `render_pdf_to_pngs` signature matches its call in `transcribe_doc`; `is_ocr_hard`/`silver_path`/`build_manifest` signatures match their tests. ✓
+**Type consistency:** `fact_f1`/`score_doc` return dicts with `f1`/`num_f1`/`has_gold`; runner reads `r["answer"]`/`r["error"]`/`r["wall_s"]`/`r["stats"]` exactly as `run_vision_mlx.run_one` returns them; `render_pdf_to_pngs` signature matches its call in `transcribe_doc`; manifest records carry `id`/`source`/`silver`/`folder`/`pages`/`tier` and the runner + `gold_path_for` read `id`; `is_ocr_hard`/`silver_path`/`build_manifest` signatures match their tests. ✓
