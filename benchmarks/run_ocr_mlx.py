@@ -46,22 +46,43 @@ def _read(p: Path) -> str:
     return p.read_text(encoding="utf-8", errors="ignore") if p.exists() else ""
 
 
+def _truncate(text: str, fraction: float) -> str:
+    """First `fraction` of the reference by characters. When a doc is longer than the
+    per-doc page budget, the local parse only covers the first N of M pages; scoring it
+    against the WHOLE silver/gold unfairly tanks recall. Truncating the reference to the
+    transcribed page fraction approximates a first-N-pages comparison (assumes roughly
+    uniform text density across pages — an approximation, not exact page alignment)."""
+    if fraction >= 1.0 or not text:
+        return text
+    return text[: max(1, int(len(text) * fraction))]
+
+
 def is_renderable(source: Path) -> bool:
     """The vision pipeline rasterizes PDFs only; .docx etc. already have a text layer
     and are not OCR targets, so they are skipped (logged) rather than rendered."""
     return source.suffix.lower() == ".pdf"
 
 
-def score_doc(local_md: str, silver_path: Path, gold_path: Path | None = None) -> dict:
+def score_doc(
+    local_md: str,
+    silver_path: Path,
+    gold_path: Path | None = None,
+    page_fraction: float = 1.0,
+) -> dict:
     """Score local markdown against the silver label, and — when a hand-verified gold
     file exists — ALSO against gold for both local and silver. The gold comparison is
     the spec-required calibration: it shows whether silver-agreement tracks truth and
-    whether the local model beats LlamaParse on the hard cases."""
-    silver_md = _read(silver_path)
+    whether the local model beats LlamaParse on the hard cases.
+
+    `page_fraction` (transcribed pages / total pages) truncates the silver/gold
+    reference to a comparable slice when the doc was page-capped, so long docs are not
+    penalized for pages the model never saw."""
+    silver_md = _truncate(_read(silver_path), page_fraction)
     out = fact_f1(local_md, silver_md)
     out["md_similarity"] = markdown_similarity(local_md, silver_md)
+    out["page_fraction"] = round(page_fraction, 4)
     if gold_path is not None and gold_path.exists():
-        gold_md = _read(gold_path)
+        gold_md = _truncate(_read(gold_path), page_fraction)
         local_vs_gold = fact_f1(local_md, gold_md)
         silver_vs_gold = fact_f1(silver_md, gold_md)
         out["has_gold"] = True
@@ -137,6 +158,10 @@ def main() -> int:
     RESULTS_DIR.mkdir(exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     out = RESULTS_DIR / f"ocr-suite-mlx-{ts}.json"
+    # Persist each doc's transcription so the metric can be re-scored later WITHOUT
+    # re-running the model (e.g. if the scoring rule changes).
+    md_dir = RESULTS_DIR / f"ocr-md-{ts}"
+    md_dir.mkdir(exist_ok=True)
 
     total = len(docs)
     if args.max_docs is not None and len(docs) > args.max_docs:
@@ -208,20 +233,25 @@ def main() -> int:
                 timeout_s=args.timeout,
             )
             gp = gold_path_for(d["id"], Path(args.gold_dir))
-            sc = score_doc(local_md, Path(d["silver"]), gp)
+            pages_run = len(cells)
+            total_pages = d.get("pages") or pages_run or 1
+            page_fraction = min(1.0, pages_run / total_pages) if total_pages else 1.0
+            sc = score_doc(local_md, Path(d["silver"]), gp, page_fraction)
+            (md_dir / (d["id"].replace("/", "__") + ".md")).write_text(local_md)
             page_errors = sum(1 for c in cells if c["error"])
             row = {
                 **d,
                 **sc,
-                "pages_run": len(cells),
+                "pages_run": pages_run,
                 "page_errors": page_errors,
                 "cells": cells,
             }
             results.append(row)
+            cap = "" if sc["page_fraction"] >= 1.0 else f" frac={sc['page_fraction']}"
             gold_note = f" gold_delta={sc['local_minus_silver_vs_gold']}" if sc["has_gold"] else ""
             print(
                 f"f1={sc['f1']} num_f1={sc['num_f1']} sim={sc['md_similarity']} "
-                f"page_err={page_errors}{gold_note}"
+                f"page_err={page_errors}{cap}{gold_note}"
             )
         except Exception as e:  # one bad doc must not lose the whole run
             print(f"ERROR {type(e).__name__}")

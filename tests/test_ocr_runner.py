@@ -65,3 +65,21 @@ def test_end_to_end_one_doc(tmp_path: Path) -> None:
     assert len(cells) == 1
     assert isinstance(md, str)
     assert "page" in cells[0]
+
+
+def test_page_fraction_truncates_reference(tmp_path: Path) -> None:
+    """A page-capped local parse (only early pages) should score higher against the
+    truncated reference than against the whole multi-page silver — recall isn't
+    penalized for pages the model never transcribed."""
+    from benchmarks.run_ocr_mlx import score_doc
+
+    silver = tmp_path / "d.md"
+    silver.write_text(
+        "Alpha 111 Beta 222. " + " ".join(f"extra{i} {1000 + i}" for i in range(200))
+    )
+    local = "Alpha 111 Beta 222."  # only the first page was transcribed
+    full = score_doc(local, silver, None, 1.0)
+    capped = score_doc(local, silver, None, 0.02)  # ~first 2% ≈ page 1 of many
+    assert capped["f1"] > full["f1"]
+    assert capped["page_fraction"] == 0.02
+    assert full["page_fraction"] == 1.0
