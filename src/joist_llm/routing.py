@@ -41,7 +41,11 @@ def build_provider(settings: Settings) -> LLMProvider:
     if settings.provider == "anthropic":
         return AnthropicProvider(api_key=settings.anthropic_api_key)
     if settings.provider == "zai":
+        return OpenAIProvider(api_key=settings.zai_api_key, base_url=settings.zai_base_url)
+    if settings.provider == "mlx":
         return OpenAIProvider(
-            api_key=settings.zai_api_key, base_url=settings.zai_base_url
+            api_key="not-needed",
+            base_url=settings.mlx_base_url,
+            extra_body={"chat_template_kwargs": {"enable_thinking": False}},
         )
     raise ValueError(f"Unknown provider: {settings.provider}")

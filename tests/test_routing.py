@@ -1,5 +1,6 @@
 from joist_llm.config import Settings
-from joist_llm.routing import ModelRouter
+from joist_llm.providers.openai import OpenAIProvider
+from joist_llm.routing import ModelRouter, build_provider
 
 
 def test_router_returns_large_model_for_parse():
@@ -44,3 +45,11 @@ def test_settings_has_rag_defaults():
     assert s.rag_top_k == 5
     assert s.rag_embed_model == "BAAI/bge-small-en-v1.5"
     assert s.mlx_base_url == "http://127.0.0.1:7004/v1"
+
+
+def test_build_provider_mlx_disables_thinking():
+    s = Settings(provider="mlx", mlx_base_url="http://127.0.0.1:7004/v1")
+    p = build_provider(s)
+    assert isinstance(p, OpenAIProvider)
+    assert p.base_url == "http://127.0.0.1:7004/v1"
+    assert p.extra_body == {"chat_template_kwargs": {"enable_thinking": False}}
