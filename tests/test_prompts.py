@@ -22,8 +22,14 @@ def test_load_prompt_raises_on_missing():
 
 
 def test_render_nl_query():
-    rendered = render_prompt("nl_query", question="How much does framing cost?", context="")
+    rendered = render_prompt(
+        "nl_query",
+        question="How much does framing cost?",
+        context="",
+        retrieved="reference: framing runs $X/sqft",
+    )
     assert "How much does framing cost?" in rendered
+    assert "reference: framing runs $X/sqft" in rendered
 
 
 def test_render_transform_data():
