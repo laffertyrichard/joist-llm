@@ -55,3 +55,5 @@ def test_end_to_end_one_doc(tmp_path: Path) -> None:
         DEFAULT_MODEL, src, "Transcribe.", dpi=100, max_side=1024, max_pages=1, timeout_s=120
     )
     assert len(cells) == 1
+    assert isinstance(md, str)
+    assert "page" in cells[0]

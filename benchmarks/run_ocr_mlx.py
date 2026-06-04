@@ -170,10 +170,14 @@ def main() -> int:
     mean_f1 = round(sum(r["f1"] for r in ok) / len(ok), 4) if ok else 0.0
     mean_num_f1 = round(sum(r["num_f1"] for r in ok) / len(ok), 4) if ok else 0.0
     gold_rows = [r for r in ok if r.get("has_gold")]
+    page_error_docs = sum(1 for r in ok if r.get("page_errors", 0) > 0)
     print("\n" + "=" * 70)
     print(f"OCR-SUITE (MLX) — {args.model}  tier={args.tier}")
     print(f"  docs scored: {len(ok)}/{len(docs)} (of {total} in tier)")
-    print(f"  mean F1: {mean_f1}   mean num_F1: {mean_num_f1}")
+    print(
+        f"  mean F1: {mean_f1}   mean num_F1: {mean_num_f1}   "
+        f"docs with page errors: {page_error_docs}/{len(ok)}"
+    )
     if gold_rows:
         local_wins = sum(1 for r in gold_rows if r["local_minus_silver_vs_gold"] > 0)
         mean_lvg = round(sum(r["local_vs_gold_f1"] for r in gold_rows) / len(gold_rows), 4)
@@ -201,6 +205,7 @@ def main() -> int:
                 "mean_f1": mean_f1,
                 "mean_num_f1": mean_num_f1,
                 "gold_docs": len(gold_rows),
+                "page_error_docs": page_error_docs,
                 "results": results,
             },
             indent=1,
