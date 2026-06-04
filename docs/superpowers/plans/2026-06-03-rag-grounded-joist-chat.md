@@ -945,6 +945,7 @@ git commit -m "feat(mlx): opt-in Qwen3.6-35B-A3B chat server on 7004 (memory-gua
 - The local-OCR / document-parsing benchmark — separate seed
   (`docs/superpowers/specs/2026-06-03-local-ocr-document-parsing-SEED.md`).
 - History condensation for the `/chat` retrieval query (currently last user turn only) — spec §11.
+- **DRY `IndexUnavailableError → 503`** (deferred from Task 9 code review): both `handle_query` and `handle_chat` wrap retrieval in an identical `try/except IndexUnavailableError → HTTPException(503)`. The idiomatic fix is a single `@app.exception_handler(IndexUnavailableError)` in `main.py`. Deferred because the deterministic 503 tests call the handlers directly (not via the ASGI app), so this refactor also requires moving routes to `Depends`-based DI for `get_retriever`/`get_provider`/`get_router` to keep the 503 path deterministically testable (otherwise `get_retriever()` builds a real embedder + hits the real index). Acceptable duplication at 2 sites; do this deliberately before a 3rd endpoint copies it.
 
 ---
 
