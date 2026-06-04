@@ -116,15 +116,24 @@ of all in-scope sources (the pypdf-empty / LlamaParse-filled set).
 
 - **Tier A — gold anchor (~25 docs):** hand-verified markdown, spanning
   `contract_proposal` / `bid_docs` / `arch_admin` and including OCR-hard cases.
-- **Tier B — OCR-hard (full subset):** every doc where local pypdf extracts
-  ~nothing but LlamaParse produced content — the cases that justify cloud OCR at
-  all. **N pinned by the manifest builder** (fresh scan run this session; see
-  Implementation Notes).
+- **Tier B — OCR-hard subset:** every doc where local pypdf extracts ~nothing but
+  LlamaParse produced content — the cases that justify cloud OCR at all.
+  **Measured this session: 505 docs** (of 2,702 in-scope sources, ~19%),
+  distributed `bid_docs` 351 / `arch_admin` 125 / `contract_proposal` 29.
+  At VLM speed (25–35 s/page) 505 multi-page docs is itself a heavy run per model
+  — several entries are full blueprint sets. The plan therefore applies an
+  **explicit per-model page/doc budget to Tier B** (e.g. all 29 contract_proposal +
+  a capped stratified draw from bid_docs/arch_admin), and **logs exactly what was
+  capped** — no silent truncation. The full 505-doc list is reproducible from the
+  manifest builder.
 - **Tier C — stratified sample (~K text-layer docs):** stratified by folder type ×
   document length, for breadth across the easy majority.
 
 The 5 docs that are empty even after LlamaParse (fully-failed silver) are excluded
-from silver-scored tiers and are gold-eligible only.
+from silver-scored tiers and are gold-eligible only. The **26 source PDFs that
+pypdf could not open at all** (parse errors during the scan) are likewise excluded
+from automated silver scoring and flagged for manual triage — they are neither
+clean text-layer nor cleanly OCR-hard.
 
 ---
 
@@ -177,9 +186,9 @@ parametrize; `ruff`):
 
 - **Renderer dependency:** `pypdfium2` is already installed (pure-wheel, no system
   deps). `pdf2image` is present too but needs poppler — prefer pypdfium2.
-- **OCR-hard N:** computed this session by a fresh `PypdfParser` scan over all
-  in-scope sources; `build_ocr_eval_set.py` reproduces it deterministically and
-  writes the manifest. (Measured count to be recorded here once the scan lands.)
+- **OCR-hard N:** measured this session by a fresh `PypdfParser` scan over all
+  2,702 in-scope sources → **505 OCR-hard, 26 unreadable, ~2,171 text-layer**.
+  `build_ocr_eval_set.py` reproduces this deterministically and writes the manifest.
 - **OCR prompt:** finalize a page→markdown OCR instruction (preserve tables,
   headings, numbers); store under `benchmarks/prompts/ocr_extract.txt`.
 - **Silver path mapping:** reuse `rag/extract.py::_cache_path` semantics so a
