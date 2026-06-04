@@ -7,6 +7,14 @@ import pytest
 from benchmarks.run_ocr_mlx import score_doc
 
 
+def test_is_renderable_pdf_only() -> None:
+    from benchmarks.run_ocr_mlx import is_renderable
+
+    assert is_renderable(Path("a/b/scan.pdf")) is True
+    assert is_renderable(Path("a/b/scan.PDF")) is True
+    assert is_renderable(Path("a/b/spec.docx")) is False
+
+
 def test_score_doc_against_silver(tmp_path: Path) -> None:
     silver = tmp_path / "doc.pdf.md"
     silver.write_text("Foundation $1,250.00 due 03/18/25. 16 joists.")

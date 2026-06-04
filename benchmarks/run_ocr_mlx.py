@@ -6,6 +6,8 @@ join the page markdown, and score the result against the LlamaParse silver label
 with the fact-agreement metric. Applies an explicit, LOGGED per-doc page budget and
 Tier-B doc cap — no silent truncation.
 
+Run from the repo root when using default manifest/path args.
+
 Usage:
     python benchmarks/run_ocr_mlx.py --tier ocr_hard --max-docs 20
     python benchmarks/run_ocr_mlx.py --model mlx-community/<ocr-model> --tier sample
@@ -21,6 +23,7 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
+from benchmarks.build_ocr_eval_set import _stratified  # noqa: E402  (intra-feature reuse)
 from benchmarks.ocr_render import render_pdf_to_pngs  # noqa: E402
 from benchmarks.ocr_scorer import fact_f1, markdown_similarity  # noqa: E402
 from benchmarks.run_benchmarks import RESULTS_DIR, load_prompt  # noqa: E402
@@ -41,6 +44,12 @@ def gold_path_for(doc_id: str, gold_dir: Path) -> Path:
 
 def _read(p: Path) -> str:
     return p.read_text(encoding="utf-8", errors="ignore") if p.exists() else ""
+
+
+def is_renderable(source: Path) -> bool:
+    """The vision pipeline rasterizes PDFs only; .docx etc. already have a text layer
+    and are not OCR targets, so they are skipped (logged) rather than rendered."""
+    return source.suffix.lower() == ".pdf"
 
 
 def score_doc(local_md: str, silver_path: Path, gold_path: Path | None = None) -> dict:
@@ -124,13 +133,23 @@ def main() -> int:
     elif args.tier != "all":
         docs = [d for d in docs if d["tier"] == args.tier]
 
+    # Build the output path up front so partial results survive a mid-run crash.
+    RESULTS_DIR.mkdir(exist_ok=True)
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    out = RESULTS_DIR / f"ocr-suite-mlx-{ts}.json"
+
     total = len(docs)
     if args.max_docs is not None and len(docs) > args.max_docs:
+        capped = _stratified(docs, args.max_docs)  # folder-balanced, deterministic
+        by_folder: dict[str, int] = {}
+        for d in capped:
+            by_folder[d["folder"]] = by_folder.get(d["folder"], 0) + 1
         log(
-            f"CAP: tier={args.tier} has {total} docs; running first {args.max_docs} "
-            f"(skipping {total - args.max_docs}). Not silent — see results JSON."
+            f"CAP: tier={args.tier} has {total} docs; running {len(capped)} via "
+            f"folder-balanced stratified draw {by_folder} "
+            f"(skipping {total - len(capped)}). Not silent — see results JSON."
         )
-        docs = docs[: args.max_docs]
+        docs = capped
 
     prompt = load_prompt("ocr_extract")
     results: list[dict] = []
@@ -139,41 +158,87 @@ def main() -> int:
         f"max_pages={args.max_pages}  dpi={args.dpi}"
     )
 
+    def _save() -> None:
+        ok_rows = [r for r in results if "f1" in r]
+        m_f1 = round(sum(r["f1"] for r in ok_rows) / len(ok_rows), 4) if ok_rows else 0.0
+        m_num = round(sum(r["num_f1"] for r in ok_rows) / len(ok_rows), 4) if ok_rows else 0.0
+        gold = [r for r in ok_rows if r.get("has_gold")]
+        perr = sum(1 for r in ok_rows if r.get("page_errors", 0) > 0)
+        out.write_text(
+            json.dumps(
+                {
+                    "runtime": "mlx-vlm",
+                    "model": args.model,
+                    "tier": args.tier,
+                    "tier_total": total,
+                    "docs_run": len(docs),
+                    "dpi": args.dpi,
+                    "max_pages": args.max_pages,
+                    "mean_f1": m_f1,
+                    "mean_num_f1": m_num,
+                    "gold_docs": len(gold),
+                    "page_error_docs": perr,
+                    "results": results,
+                },
+                indent=1,
+            )
+        )
+
     for i, d in enumerate(docs, 1):
         source = Path(d["source"])
         print(f"  [{i}/{len(docs)}] {source.name} ({d['pages']}p)...", end=" ", flush=True)
         if not source.exists():
             print("MISSING source")
             results.append({**d, "error": "missing source"})
+            _save()
             continue
-        local_md, cells = transcribe_doc(
-            args.model,
-            source,
-            prompt,
-            dpi=args.dpi,
-            max_side=args.max_side,
-            max_pages=args.max_pages,
-            timeout_s=args.timeout,
-        )
-        gp = gold_path_for(d["id"], Path(args.gold_dir))
-        sc = score_doc(local_md, Path(d["silver"]), gp)
-        page_errors = sum(1 for c in cells if c["error"])
-        row = {**d, **sc, "pages_run": len(cells), "page_errors": page_errors, "cells": cells}
-        results.append(row)
-        gold_note = f" gold_delta={sc['local_minus_silver_vs_gold']}" if sc["has_gold"] else ""
-        print(
-            f"f1={sc['f1']} num_f1={sc['num_f1']} sim={sc['md_similarity']} "
-            f"page_err={page_errors}{gold_note}"
-        )
+        if not is_renderable(source):
+            print("SKIP non-pdf")
+            results.append({**d, "error": "non-pdf skipped"})
+            _save()
+            continue
+        try:
+            local_md, cells = transcribe_doc(
+                args.model,
+                source,
+                prompt,
+                dpi=args.dpi,
+                max_side=args.max_side,
+                max_pages=args.max_pages,
+                timeout_s=args.timeout,
+            )
+            gp = gold_path_for(d["id"], Path(args.gold_dir))
+            sc = score_doc(local_md, Path(d["silver"]), gp)
+            page_errors = sum(1 for c in cells if c["error"])
+            row = {
+                **d,
+                **sc,
+                "pages_run": len(cells),
+                "page_errors": page_errors,
+                "cells": cells,
+            }
+            results.append(row)
+            gold_note = f" gold_delta={sc['local_minus_silver_vs_gold']}" if sc["has_gold"] else ""
+            print(
+                f"f1={sc['f1']} num_f1={sc['num_f1']} sim={sc['md_similarity']} "
+                f"page_err={page_errors}{gold_note}"
+            )
+        except Exception as e:  # one bad doc must not lose the whole run
+            print(f"ERROR {type(e).__name__}")
+            results.append({**d, "error": f"{type(e).__name__}: {e}"})
+        _save()
 
     ok = [r for r in results if "f1" in r]
     mean_f1 = round(sum(r["f1"] for r in ok) / len(ok), 4) if ok else 0.0
     mean_num_f1 = round(sum(r["num_f1"] for r in ok) / len(ok), 4) if ok else 0.0
     gold_rows = [r for r in ok if r.get("has_gold")]
     page_error_docs = sum(1 for r in ok if r.get("page_errors", 0) > 0)
+    skipped = sum(1 for r in results if r.get("error"))
     print("\n" + "=" * 70)
     print(f"OCR-SUITE (MLX) — {args.model}  tier={args.tier}")
-    print(f"  docs scored: {len(ok)}/{len(docs)} (of {total} in tier)")
+    print(
+        f"  docs scored: {len(ok)}/{len(docs)} (of {total} in tier)   errored/skipped: {skipped}"
+    )
     print(
         f"  mean F1: {mean_f1}   mean num_F1: {mean_num_f1}   "
         f"docs with page errors: {page_error_docs}/{len(ok)}"
@@ -188,29 +253,7 @@ def main() -> int:
             f"local beats LlamaParse on {local_wins}/{len(gold_rows)}"
         )
     print("=" * 70)
-
-    RESULTS_DIR.mkdir(exist_ok=True)
-    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
-    out = RESULTS_DIR / f"ocr-suite-mlx-{ts}.json"
-    out.write_text(
-        json.dumps(
-            {
-                "runtime": "mlx-vlm",
-                "model": args.model,
-                "tier": args.tier,
-                "tier_total": total,
-                "docs_run": len(docs),
-                "dpi": args.dpi,
-                "max_pages": args.max_pages,
-                "mean_f1": mean_f1,
-                "mean_num_f1": mean_num_f1,
-                "gold_docs": len(gold_rows),
-                "page_error_docs": page_error_docs,
-                "results": results,
-            },
-            indent=1,
-        )
-    )
+    _save()
     print(f"saved: {out}")
     return 0
 
