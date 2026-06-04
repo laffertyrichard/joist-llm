@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     model_config = {"env_prefix": "JOIST_LLM_"}
 
     # Provider backend
-    provider: Literal["ollama", "openai", "anthropic", "zai"] = "ollama"
+    provider: Literal["ollama", "openai", "anthropic", "zai", "mlx"] = "ollama"
 
     # Ollama settings
     ollama_base_url: str = "http://localhost:11434/v1"
@@ -26,6 +26,15 @@ class Settings(BaseSettings):
     large_model: str = "mistral-small:24b"
     small_model: str = "qwen2.5:7b"
     vision_model: str = "gemma3:12b"
+
+    # RAG retrieval
+    # relative to launch CWD (project root)
+    rag_db_path: str = "training-data/_derived/construction.db"
+    rag_top_k: int = 5
+    rag_embed_model: str = "BAAI/bge-small-en-v1.5"
+
+    # Local MLX (Stage 2): OpenAI-compatible Qwen3.6 server
+    mlx_base_url: str = "http://127.0.0.1:7004/v1"
 
     # Inference defaults
     default_temperature: float = 0.1

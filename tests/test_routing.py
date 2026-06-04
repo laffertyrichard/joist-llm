@@ -36,3 +36,11 @@ def test_router_explicit_model_overrides_task_routing():
     settings = Settings(large_model="qwen2.5:32b", small_model="qwen2.5:7b")
     router = ModelRouter(settings)
     assert router.model_for_task("parse", override="phi4:14b") == "phi4:14b"
+
+
+def test_settings_has_rag_defaults():
+    s = Settings()
+    assert s.rag_db_path == "training-data/_derived/construction.db"
+    assert s.rag_top_k == 5
+    assert s.rag_embed_model == "BAAI/bge-small-en-v1.5"
+    assert s.mlx_base_url == "http://127.0.0.1:7004/v1"

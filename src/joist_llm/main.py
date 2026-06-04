@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse
@@ -11,6 +12,8 @@ from joist_llm.endpoints.parse import handle_parse
 from joist_llm.endpoints.query import handle_query
 from joist_llm.endpoints.transform import handle_transform
 from joist_llm.providers.base import LLMProvider
+from joist_llm.rag.embed import SentenceTransformerEmbedder
+from joist_llm.rag.service import Retriever
 from joist_llm.routing import ModelRouter, build_provider
 from joist_llm.schemas import (
     ChatRequest,
@@ -39,6 +42,16 @@ def get_provider() -> LLMProvider:
 @lru_cache
 def get_router() -> ModelRouter:
     return ModelRouter(get_settings())
+
+
+@lru_cache
+def get_retriever() -> Retriever:
+    s = get_settings()
+    return Retriever(
+        Path(s.rag_db_path),
+        SentenceTransformerEmbedder(s.rag_embed_model),
+        s.rag_top_k,
+    )
 
 
 @app.post("/parse", response_model=ParseResponse)
