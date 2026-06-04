@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import AsyncIterator
+from typing import Any, AsyncIterator
 
 from openai import AsyncOpenAI
 
@@ -10,10 +10,11 @@ from joist_llm.schemas import ChatMessage, CompletionResult
 
 @dataclass
 class OpenAIProvider:
-    """LLM provider backed by the OpenAI API."""
+    """LLM provider backed by the OpenAI API (or any OpenAI-compatible server)."""
 
     api_key: str = ""
     base_url: str = ""
+    extra_body: dict[str, Any] = field(default_factory=dict)
     _client: AsyncOpenAI = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -36,6 +37,8 @@ class OpenAIProvider:
         }
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
+        if self.extra_body:
+            kwargs["extra_body"] = self.extra_body
 
         resp = await self._client.chat.completions.create(**kwargs)
         choice = resp.choices[0]
@@ -62,6 +65,7 @@ class OpenAIProvider:
             messages=[m.model_dump() for m in messages],
             temperature=temperature,
             stream=True,
+            **({"extra_body": self.extra_body} if self.extra_body else {}),
         )
         async for chunk in resp:
             if chunk.choices and chunk.choices[0].delta.content:

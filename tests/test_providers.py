@@ -2,6 +2,7 @@
 
 import pytest
 
+from joist_llm.providers.openai import OpenAIProvider
 from joist_llm.schemas import ChatMessage
 
 
@@ -50,3 +51,75 @@ async def test_ollama_stream(ollama_provider, simple_messages):
     full_response = "".join(tokens)
     assert "4" in full_response
     assert len(tokens) > 0
+
+
+class _FakeCompletions:
+    def __init__(self):
+        self.kwargs = None
+
+    async def create(self, **kwargs):
+        self.kwargs = kwargs
+
+        class _Msg:
+            content = "{}"
+
+        class _Choice:
+            message = _Msg()
+
+        class _Resp:
+            choices = [_Choice()]
+            usage = None
+
+        return _Resp()
+
+
+class _FakeClient:
+    def __init__(self):
+        self.chat = type("C", (), {"completions": _FakeCompletions()})()
+
+
+async def test_complete_forwards_extra_body():
+    p = OpenAIProvider(
+        base_url="http://x/v1",
+        extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+    )
+    fake = _FakeClient()
+    p._client = fake  # bypass real network client
+    await p.complete([ChatMessage(role="user", content="hi")], model="qwen")
+    assert fake.chat.completions.kwargs["extra_body"] == {
+        "chat_template_kwargs": {"enable_thinking": False}
+    }
+
+
+class _FakeStreamCompletions:
+    def __init__(self):
+        self.kwargs = None
+
+    async def create(self, **kwargs):
+        self.kwargs = kwargs
+
+        async def _agen():
+            return
+            yield  # makes this an async generator that yields nothing
+
+        return _agen()
+
+
+class _FakeStreamClient:
+    def __init__(self):
+        self.chat = type("C", (), {"completions": _FakeStreamCompletions()})()
+
+
+async def test_stream_forwards_extra_body():
+    p = OpenAIProvider(
+        base_url="http://x/v1",
+        extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+    )
+    fake = _FakeStreamClient()
+    p._client = fake
+    async for _ in p.stream([ChatMessage(role="user", content="hi")], model="qwen"):
+        pass
+    assert fake.chat.completions.kwargs["extra_body"] == {
+        "chat_template_kwargs": {"enable_thinking": False}
+    }
+    assert fake.chat.completions.kwargs["stream"] is True
