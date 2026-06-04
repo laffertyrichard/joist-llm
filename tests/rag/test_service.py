@@ -10,10 +10,20 @@ from tests.rag.stubs import StubEmbedder
 
 def test_format_context_labels_each_hit_with_provenance():
     hits = [
-        {"project": "2599R_b", "source_path": "/x/spec.md", "ordinal": 0,
-         "text": "install new roof framing", "score": 0.1},
-        {"project": "2513R_a", "source_path": "/y/proposal.md", "ordinal": 3,
-         "text": "demolition of kitchen tile", "score": 0.4},
+        {
+            "project": "2599R_b",
+            "source_path": "/x/spec.md",
+            "ordinal": 0,
+            "text": "install new roof framing",
+            "score": 0.1,
+        },
+        {
+            "project": "2513R_a",
+            "source_path": "/y/proposal.md",
+            "ordinal": 3,
+            "text": "demolition of kitchen tile",
+            "score": 0.4,
+        },
     ]
     block = format_context(hits)
     assert "[1]" in block and "[2]" in block
@@ -21,7 +31,7 @@ def test_format_context_labels_each_hit_with_provenance():
     assert "install new roof framing" in block
     assert block.startswith("[1] 2599R_b :: spec.md #0\n")  # exact label shape + ordinal
     assert "\n\n" in block  # entries are double-newline separated
-    assert "#3" in block    # second hit's ordinal rendered
+    assert "#3" in block  # second hit's ordinal rendered
 
 
 def test_format_context_empty_is_empty_string():

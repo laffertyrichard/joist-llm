@@ -53,6 +53,9 @@ async def handle_chat(
     except IndexUnavailableError as e:
         raise HTTPException(status_code=503, detail=f"RAG index unavailable: {e}")
 
+    # API contract: client-supplied system messages are intentionally dropped so
+    # server-side grounding (chat_system.txt + retrieved block) always reaches the
+    # model. Callers cannot override the system prompt on this grounded surface.
     messages = [m for m in request.messages if m.role != "system"]
     messages.insert(0, ChatMessage(role="system", content=_grounded_system_prompt(ctx)))
 
