@@ -3,6 +3,7 @@
 Both /query and /chat depend on this so corpus knowledge reaches the model from
 one place. See docs/superpowers/specs/2026-06-03-rag-grounded-joist-chat-design.md.
 """
+
 from __future__ import annotations
 
 import sqlite3
@@ -55,10 +56,12 @@ class Retriever:
         except sqlite3.OperationalError as e:  # rag_* tables absent or DB unreadable
             raise IndexUnavailableError(str(e)) from e
         sources = [
-            {"project": h["project"], "source": h["source_path"],
-             "ordinal": h["ordinal"], "score": h["score"]}
+            {
+                "project": h["project"],
+                "source": h["source_path"],
+                "ordinal": h["ordinal"],
+                "score": h["score"],
+            }
             for h in hits
         ]
-        return RetrievedContext(
-            block=format_context(hits), sources=sources, grounded=bool(hits)
-        )
+        return RetrievedContext(block=format_context(hits), sources=sources, grounded=bool(hits))
