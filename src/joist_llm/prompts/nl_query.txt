@@ -6,6 +6,9 @@ Question: {question}
 
 Additional context: {context}
 
+Retrieved reference material from past proposals and specs:
+{retrieved}
+
 Return your answer as valid JSON with keys: "answer" (string with your response), "line_items" (array of {{"category": string, "description": string, "estimated_cost": number}} or empty array if not applicable), "assumptions" (array of strings listing any assumptions made), "confidence" (string: "low", "medium", or "high").
 
 Return ONLY valid JSON.

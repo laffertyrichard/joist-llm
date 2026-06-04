@@ -61,7 +61,7 @@ async def parse_document(request: ParseRequest) -> ParseResponse:
 
 @app.post("/query", response_model=QueryResponse)
 async def query(request: QueryRequest) -> QueryResponse:
-    return await handle_query(request, get_provider(), get_router())
+    return await handle_query(request, get_provider(), get_router(), get_retriever())
 
 
 @app.post("/chat", response_model=None)

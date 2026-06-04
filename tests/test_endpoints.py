@@ -1,9 +1,68 @@
 """Integration tests for endpoints. Requires Ollama running with configured models."""
 
+from pathlib import Path
+
 import pytest
+from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
 
+from joist_llm.config import Settings
+from joist_llm.endpoints.query import handle_query
 from joist_llm.main import app
+from joist_llm.rag.index import build_index
+from joist_llm.rag.service import Retriever
+from joist_llm.routing import ModelRouter
+from joist_llm.schemas import CompletionResult, QueryRequest
+from tests.rag.stubs import StubEmbedder
+
+
+class _RecordingProvider:
+    """Captures the prompt and returns canned JSON — no network."""
+
+    def __init__(self):
+        self.last_prompt = ""
+
+    async def complete(self, messages, model, temperature=0.7, json_mode=False):
+        self.last_prompt = messages[0].content
+        return CompletionResult(content='{"answer": "ok"}', model=model)
+
+    async def stream(self, messages, model, temperature=0.7):  # pragma: no cover
+        yield "ok"
+
+
+def _query_db(tmp_path: Path) -> Path:
+    parsed = tmp_path / "rag_parsed"
+    (parsed / "p").mkdir(parents=True)
+    (parsed / "p" / "spec.md").write_text("structural steel joist deflection limits L/360")
+    db = tmp_path / "construction.db"
+    build_index(parsed, db, StubEmbedder())
+    return db
+
+
+async def test_query_injects_retrieved_context_and_sources(tmp_path):
+    retriever = Retriever(_query_db(tmp_path), StubEmbedder(), top_k=1)
+    provider = _RecordingProvider()
+    resp = await handle_query(
+        QueryRequest(question="joist deflection limits"),
+        provider,
+        ModelRouter(Settings()),
+        retriever,
+    )
+    assert "structural steel joist deflection" in provider.last_prompt  # context reached prompt
+    assert resp.grounded is True
+    assert resp.sources and resp.sources[0]["project"] == "p"
+
+
+async def test_query_missing_index_returns_503(tmp_path):
+    retriever = Retriever(tmp_path / "absent.db", StubEmbedder())
+    with pytest.raises(HTTPException) as ei:
+        await handle_query(
+            QueryRequest(question="x"),
+            _RecordingProvider(),
+            ModelRouter(Settings()),
+            retriever,
+        )
+    assert ei.value.status_code == 503
 
 
 @pytest.fixture
