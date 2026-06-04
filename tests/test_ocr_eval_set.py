@@ -54,3 +54,46 @@ def test_unreadable_pdf_excluded_not_counted_ocr_hard(tmp_path: Path) -> None:
     manifest = build_manifest(root, cache, sample_size=0, gold_size=0)
     assert manifest["counts"]["ocr_hard"] == 0
     assert manifest["counts"]["unreadable"] == 1
+
+
+def test_stratified_hits_size_with_uneven_folders() -> None:
+    from benchmarks.build_ocr_eval_set import _stratified
+
+    recs = [{"source": f"a/arch_admin/{i}", "folder": "arch_admin"} for i in range(2)] + [
+        {"source": f"a/bid_docs/{i}", "folder": "bid_docs"} for i in range(30)
+    ]
+    picked = _stratified(recs, 10)
+    assert len(picked) == 10
+    # deterministic across calls
+    assert [d["source"] for d in _stratified(recs, 10)] == [d["source"] for d in picked]
+
+
+def test_stratified_returns_all_when_pool_smaller_than_size() -> None:
+    from benchmarks.build_ocr_eval_set import _stratified
+
+    recs = [{"source": f"a/bid_docs/{i}", "folder": "bid_docs"} for i in range(3)]
+    assert len(_stratified(recs, 10)) == 3
+
+
+def test_build_manifest_samples_text_layer(tmp_path: Path) -> None:
+    import docx
+
+    root = tmp_path / "training-data"
+    cache = root / "_derived" / "rag_parsed"
+    src_dir = root / "(01) proj" / "bid_docs"
+    src_dir.mkdir(parents=True)
+    for i in range(3):
+        d = docx.Document()
+        for _ in range(5):
+            d.add_paragraph("Lorem ipsum dolor sit amet consectetur adipiscing elit.")
+        d.save(str(src_dir / f"spec_{i}.docx"))
+        sp = cache / "(01) proj" / "bid_docs" / f"spec_{i}.docx.md"
+        sp.parent.mkdir(parents=True, exist_ok=True)
+        sp.write_text("Lorem ipsum dolor sit amet consectetur adipiscing elit.\n" * 5)
+
+    manifest = build_manifest(root, cache, sample_size=2, gold_size=1)
+    sampled = [d for d in manifest["docs"] if d["tier"] == "sample"]
+    assert len(sampled) == 2
+    assert manifest["counts"]["sample"] == 2
+    assert manifest["counts"]["gold_candidates"] == 1
+    assert any(d.get("gold_candidate") for d in manifest["docs"])

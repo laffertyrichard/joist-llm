@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))  # repo root, for the joist_llm pkg
 from joist_llm.rag.extract import (  # noqa: E402  (installed editable; import works from root)
+    _SCOPE_FOLDERS,
     DocxParser,
     PypdfParser,
     _cache_path,
@@ -28,7 +29,7 @@ from joist_llm.rag.extract import (  # noqa: E402  (installed editable; import w
 )
 
 MANIFEST = Path(__file__).parent / "prompts" / "ocr_eval_manifest.json"
-_FOLDERS = ("contract_proposal", "bid_docs", "arch_admin")
+_FOLDERS = tuple(sorted(_SCOPE_FOLDERS))
 
 
 def is_ocr_hard(local_text: str, silver_text: str, min_bytes: int = 50) -> bool:
@@ -74,10 +75,12 @@ def build_manifest(
     ocr_hard: list[dict] = []
     text_layer: list[dict] = []
     unreadable = 0
+    total_in_scope = 0
 
     for src in sorted(root.rglob("*")):
         if not _in_scope(src):
             continue
+        total_in_scope += 1
         sp = silver_path(src, root, cache)
         silver_text = sp.read_text(encoding="utf-8", errors="ignore") if sp.exists() else ""
         local_text = _local_text(src)
@@ -112,7 +115,7 @@ def build_manifest(
             d["gold_candidate"] = True
 
     return {
-        "in_scope_sources": len(ocr_hard) + len(text_layer) + unreadable,
+        "in_scope_sources": total_in_scope,
         "counts": {
             "ocr_hard": len(ocr_hard),
             "text_layer": len(text_layer),
@@ -125,23 +128,29 @@ def build_manifest(
 
 
 def _stratified(records: list[dict], size: int) -> list[dict]:
-    """Deterministic stratified pick across folders: round-robin by folder, evenly
-    strided within each folder's sorted list. No randomness (reproducible)."""
+    """Deterministic stratified pick across folders, folder by folder in alphabetical
+    order, evenly strided within each folder's sorted list. Unused quota from small
+    folders is redistributed to later folders, so the result has exactly `size` items
+    whenever the pool is large enough. No randomness (reproducible)."""
     if size <= 0 or not records:
         return []
     by_folder: dict[str, list[dict]] = {}
     for r in sorted(records, key=lambda d: d["source"]):
         by_folder.setdefault(r["folder"], []).append(r)
     picked: list[dict] = []
+    remaining = size
     folders = sorted(by_folder)
-    per = max(1, size // max(len(folders), 1))
+    folders_left = len(folders)
     for f in folders:
         group = by_folder[f]
-        if len(group) <= per:
+        quota = min(len(group), -(-remaining // folders_left))  # ceil division
+        if quota >= len(group):
             picked.extend(group)
-            continue
-        stride = len(group) / per
-        picked.extend(group[int(i * stride)] for i in range(per))
+        else:
+            stride = len(group) / quota
+            picked.extend(group[int(i * stride)] for i in range(quota))
+        remaining -= quota
+        folders_left -= 1
     return picked[:size]
 
 
