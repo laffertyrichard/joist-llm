@@ -56,3 +56,9 @@ def test_num_f1_isolates_numeric_signal() -> None:
     b = boilerplate + "total $260,000.00"  # one wrong digit amid identical prose
     sc = fact_f1(a, b)
     assert sc["num_f1"] < sc["f1"]  # numeric-only metric is harsher, not diluted
+
+
+def test_date_error_scores_zero_not_inflated() -> None:
+    """A wrong date must not be partially credited by its component integers."""
+    sc = fact_f1("Due 03/19/25", "Due 03/18/25")
+    assert sc["num_f1"] == 0.0

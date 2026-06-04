@@ -63,10 +63,11 @@ def extract_facts(md: str) -> set[str]:
         facts.add("cur:" + _norm_num(m))
     for m in _DATE.findall(md):
         facts.add("date:" + m.replace("-", "/").replace(".", "/"))
-    for m in _CODE.findall(md):
+    md_no_dates = _DATE.sub(" ", md)  # date components already captured above; drop the noise
+    for m in _CODE.findall(md_no_dates):
         if any(c.isdigit() for c in m) and any(c.isalpha() for c in m):
             facts.add("code:" + m.lower())
-    for m in _NUM.findall(md):
+    for m in _NUM.findall(md_no_dates):
         facts.add("num:" + _norm_num(m))
     for m in _WORD.findall(md.lower()):
         if m not in _STOP:
@@ -88,7 +89,9 @@ def fact_f1(local_md: str, silver_md: str) -> dict:
     Two empty parses agree perfectly (1.0); an empty local vs non-empty silver = 0.0.
     `num_f1` is the same metric over numeric/currency/date/code facts only (prose
     words excluded) so a numeric OCR error is not diluted by matching boilerplate —
-    the discriminating signal on OCR-hard docs.
+    the discriminating signal on OCR-hard docs. By convention a parse with no
+    numeric/currency/date/code facts yields `num_f1 == 1.0` (both empty → perfect
+    agreement), so prose-only docs don't surprise the Task 6 aggregation.
     """
     a, b = extract_facts(local_md), extract_facts(silver_md)
     if not a and not b:
