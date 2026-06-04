@@ -1,0 +1,57 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from benchmarks.run_ocr_mlx import score_doc
+
+
+def test_score_doc_against_silver(tmp_path: Path) -> None:
+    silver = tmp_path / "doc.pdf.md"
+    silver.write_text("Foundation $1,250.00 due 03/18/25. 16 joists.")
+    out = score_doc("Foundation $1,250.00 due 03/18/25. 16 joists.", silver)
+    assert out["f1"] == 1.0
+    assert "md_similarity" in out
+
+
+def test_score_doc_missing_silver_is_zero(tmp_path: Path) -> None:
+    out = score_doc("some text 123", tmp_path / "nope.md")
+    assert out["f1"] == 0.0
+    assert out["has_gold"] is False
+
+
+def test_score_doc_gold_surfaces_local_beating_silver(tmp_path: Path) -> None:
+    """When local matches gold and silver has an OCR digit error, the calibration
+    delta is positive (local closer to truth than LlamaParse)."""
+    silver = tmp_path / "doc.pdf.md"
+    silver.write_text("Amount due $1,260.00 on 03/18/25.")  # OCR misread
+    gold = tmp_path / "doc.gold.md"
+    gold.write_text("Amount due $1,250.00 on 03/18/25.")  # truth
+    local = "Amount due $1,250.00 on 03/18/25."  # local read it right
+    out = score_doc(local, silver, gold)
+    assert out["has_gold"] is True
+    assert out["local_minus_silver_vs_gold"] > 0
+
+
+@pytest.mark.slow
+def test_end_to_end_one_doc(tmp_path: Path) -> None:
+    """Hardware/model-dependent: render -> MLX-VLM -> score on one blank PDF.
+    Skipped unless `-m slow` and an MLX model is available."""
+    import pypdfium2 as pdfium
+
+    from benchmarks.run_ocr_mlx import transcribe_doc
+
+    src = tmp_path / "scan.pdf"
+    doc = pdfium.PdfDocument.new()
+    doc.new_page(612, 792)
+    doc.save(str(src))
+    doc.close()
+    from benchmarks.run_vision_mlx import DEFAULT_MODEL, MLX_VLM_PYTHON
+
+    if not MLX_VLM_PYTHON.exists():
+        pytest.skip("mlx-vlm not installed")
+    md, cells = transcribe_doc(
+        DEFAULT_MODEL, src, "Transcribe.", dpi=100, max_side=1024, max_pages=1, timeout_s=120
+    )
+    assert len(cells) == 1

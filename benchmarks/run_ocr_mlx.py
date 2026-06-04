@@ -1,0 +1,214 @@
+"""OCR-suite runner for MLX vision-language models.
+
+For each doc in ocr_eval_manifest.json: render its pages to PNGs (pypdfium2),
+transcribe each page with the model via the existing MLX-VLM subprocess worker,
+join the page markdown, and score the result against the LlamaParse silver label
+with the fact-agreement metric. Applies an explicit, LOGGED per-doc page budget and
+Tier-B doc cap — no silent truncation.
+
+Usage:
+    python benchmarks/run_ocr_mlx.py --tier ocr_hard --max-docs 20
+    python benchmarks/run_ocr_mlx.py --model mlx-community/<ocr-model> --tier sample
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import tempfile
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
+from benchmarks.ocr_render import render_pdf_to_pngs  # noqa: E402
+from benchmarks.ocr_scorer import fact_f1, markdown_similarity  # noqa: E402
+from benchmarks.run_benchmarks import RESULTS_DIR, load_prompt  # noqa: E402
+from benchmarks.run_vision_mlx import DEFAULT_MODEL, run_one  # noqa: E402
+
+MANIFEST = Path(__file__).parent / "prompts" / "ocr_eval_manifest.json"
+GOLD_DIR = Path(__file__).parent / "prompts" / "ocr_gold"
+
+
+def log(msg: str) -> None:
+    print(f"[{datetime.now():%H:%M:%S}] {msg}", flush=True)
+
+
+def gold_path_for(doc_id: str, gold_dir: Path) -> Path:
+    """Human-verified gold markdown for a doc id (slashes flattened to '__')."""
+    return gold_dir / (doc_id.replace("/", "__") + ".md")
+
+
+def _read(p: Path) -> str:
+    return p.read_text(encoding="utf-8", errors="ignore") if p.exists() else ""
+
+
+def score_doc(local_md: str, silver_path: Path, gold_path: Path | None = None) -> dict:
+    """Score local markdown against the silver label, and — when a hand-verified gold
+    file exists — ALSO against gold for both local and silver. The gold comparison is
+    the spec-required calibration: it shows whether silver-agreement tracks truth and
+    whether the local model beats LlamaParse on the hard cases."""
+    silver_md = _read(silver_path)
+    out = fact_f1(local_md, silver_md)
+    out["md_similarity"] = markdown_similarity(local_md, silver_md)
+    if gold_path is not None and gold_path.exists():
+        gold_md = _read(gold_path)
+        local_vs_gold = fact_f1(local_md, gold_md)
+        silver_vs_gold = fact_f1(silver_md, gold_md)
+        out["has_gold"] = True
+        out["local_vs_gold_f1"] = local_vs_gold["f1"]
+        out["local_vs_gold_num_f1"] = local_vs_gold["num_f1"]
+        out["silver_vs_gold_f1"] = silver_vs_gold["f1"]
+        out["silver_vs_gold_num_f1"] = silver_vs_gold["num_f1"]
+        # > 0 means the LOCAL parse is closer to truth than LlamaParse on this doc.
+        out["local_minus_silver_vs_gold"] = round(local_vs_gold["f1"] - silver_vs_gold["f1"], 4)
+    else:
+        out["has_gold"] = False
+    return out
+
+
+def transcribe_doc(
+    model: str,
+    source: Path,
+    prompt: str,
+    *,
+    dpi: int,
+    max_side: int,
+    max_pages: int,
+    timeout_s: int,
+) -> tuple[str, list[dict]]:
+    """Render + transcribe a doc; return (joined_markdown, per_page_cells)."""
+    with tempfile.TemporaryDirectory() as td:
+        pages = render_pdf_to_pngs(
+            source, Path(td), dpi=dpi, max_side=max_side, max_pages=max_pages
+        )
+        parts: list[str] = []
+        cells: list[dict] = []
+        for png in pages:
+            r = run_one(model, png, prompt, max_tokens=4096, timeout_s=timeout_s)
+            parts.append(r.get("answer", ""))
+            cells.append(
+                {
+                    "page": png.name,
+                    "error": r.get("error", ""),
+                    "wall_s": r.get("wall_s"),
+                    "stats": r.get("stats", {}),
+                }
+            )
+        return "\n\n".join(parts), cells
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", default=DEFAULT_MODEL)
+    ap.add_argument(
+        "--tier", default="ocr_hard", choices=["ocr_hard", "sample", "gold_candidate", "all"]
+    )
+    ap.add_argument("--manifest", default=str(MANIFEST))
+    ap.add_argument("--max-docs", type=int, default=None, help="Tier-B/run doc cap")
+    ap.add_argument("--max-pages", type=int, default=8, help="Per-doc page budget")
+    ap.add_argument("--dpi", type=int, default=200)
+    ap.add_argument("--max-side", type=int, default=2048)
+    ap.add_argument("--timeout", type=int, default=300)
+    ap.add_argument(
+        "--gold-dir",
+        default=str(GOLD_DIR),
+        help="dir of hand-verified gold .md for the calibration tier",
+    )
+    args = ap.parse_args()
+
+    manifest = json.loads(Path(args.manifest).read_text())
+    docs = manifest["docs"]
+    if args.tier == "gold_candidate":
+        docs = [d for d in docs if d.get("gold_candidate")]
+    elif args.tier != "all":
+        docs = [d for d in docs if d["tier"] == args.tier]
+
+    total = len(docs)
+    if args.max_docs is not None and len(docs) > args.max_docs:
+        log(
+            f"CAP: tier={args.tier} has {total} docs; running first {args.max_docs} "
+            f"(skipping {total - args.max_docs}). Not silent — see results JSON."
+        )
+        docs = docs[: args.max_docs]
+
+    prompt = load_prompt("ocr_extract")
+    results: list[dict] = []
+    log(
+        f"Model: {args.model}  tier={args.tier}  docs={len(docs)}/{total}  "
+        f"max_pages={args.max_pages}  dpi={args.dpi}"
+    )
+
+    for i, d in enumerate(docs, 1):
+        source = Path(d["source"])
+        print(f"  [{i}/{len(docs)}] {source.name} ({d['pages']}p)...", end=" ", flush=True)
+        if not source.exists():
+            print("MISSING source")
+            results.append({**d, "error": "missing source"})
+            continue
+        local_md, cells = transcribe_doc(
+            args.model,
+            source,
+            prompt,
+            dpi=args.dpi,
+            max_side=args.max_side,
+            max_pages=args.max_pages,
+            timeout_s=args.timeout,
+        )
+        gp = gold_path_for(d["id"], Path(args.gold_dir))
+        sc = score_doc(local_md, Path(d["silver"]), gp)
+        page_errors = sum(1 for c in cells if c["error"])
+        row = {**d, **sc, "pages_run": len(cells), "page_errors": page_errors, "cells": cells}
+        results.append(row)
+        gold_note = f" gold_delta={sc['local_minus_silver_vs_gold']}" if sc["has_gold"] else ""
+        print(
+            f"f1={sc['f1']} num_f1={sc['num_f1']} sim={sc['md_similarity']} "
+            f"page_err={page_errors}{gold_note}"
+        )
+
+    ok = [r for r in results if "f1" in r]
+    mean_f1 = round(sum(r["f1"] for r in ok) / len(ok), 4) if ok else 0.0
+    mean_num_f1 = round(sum(r["num_f1"] for r in ok) / len(ok), 4) if ok else 0.0
+    gold_rows = [r for r in ok if r.get("has_gold")]
+    print("\n" + "=" * 70)
+    print(f"OCR-SUITE (MLX) — {args.model}  tier={args.tier}")
+    print(f"  docs scored: {len(ok)}/{len(docs)} (of {total} in tier)")
+    print(f"  mean F1: {mean_f1}   mean num_F1: {mean_num_f1}")
+    if gold_rows:
+        local_wins = sum(1 for r in gold_rows if r["local_minus_silver_vs_gold"] > 0)
+        mean_lvg = round(sum(r["local_vs_gold_f1"] for r in gold_rows) / len(gold_rows), 4)
+        mean_svg = round(sum(r["silver_vs_gold_f1"] for r in gold_rows) / len(gold_rows), 4)
+        print(
+            f"  GOLD calibration ({len(gold_rows)} docs): "
+            f"local-vs-gold {mean_lvg} | silver(LlamaParse)-vs-gold {mean_svg} | "
+            f"local beats LlamaParse on {local_wins}/{len(gold_rows)}"
+        )
+    print("=" * 70)
+
+    RESULTS_DIR.mkdir(exist_ok=True)
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    out = RESULTS_DIR / f"ocr-suite-mlx-{ts}.json"
+    out.write_text(
+        json.dumps(
+            {
+                "runtime": "mlx-vlm",
+                "model": args.model,
+                "tier": args.tier,
+                "tier_total": total,
+                "docs_run": len(docs),
+                "dpi": args.dpi,
+                "max_pages": args.max_pages,
+                "mean_f1": mean_f1,
+                "mean_num_f1": mean_num_f1,
+                "gold_docs": len(gold_rows),
+                "results": results,
+            },
+            indent=1,
+        )
+    )
+    print(f"saved: {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
