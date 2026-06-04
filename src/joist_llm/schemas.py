@@ -21,6 +21,8 @@ class CompletionResult(BaseModel):
     content: str
     model: str
     usage: dict[str, int] = {}
+    sources: list[dict[str, Any]] = []
+    grounded: bool = True
 
 
 class ParseRequest(BaseModel):

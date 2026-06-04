@@ -70,3 +70,9 @@ def test_query_response_provenance_defaults():
     )
     assert r2.sources == [{"project": "p"}]
     assert r2.grounded is False
+
+
+def test_completion_result_provenance_defaults():
+    r = CompletionResult(content="hi", model="m")
+    assert r.sources == []
+    assert r.grounded is True
