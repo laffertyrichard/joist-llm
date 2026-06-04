@@ -5,6 +5,7 @@ __pycache__/
 benchmarks/results/*.json
 benchmarks/results/*.csv
 benchmarks/results/mlx-server-logs/
+benchmarks/prompts/ocr_eval_manifest.json
 dist/
 *.egg-info/
 .ruff_cache/
