@@ -290,10 +290,11 @@ def extract_facts(md: str) -> set[str]:
         facts.add("cur:" + _norm_num(m))
     for m in _DATE.findall(md):
         facts.add("date:" + m.replace("-", "/").replace(".", "/"))
-    for m in _CODE.findall(md):
+    md_no_dates = _DATE.sub(" ", md)  # date components already captured; drop the noise
+    for m in _CODE.findall(md_no_dates):
         if any(c.isdigit() for c in m) and any(c.isalpha() for c in m):
             facts.add("code:" + m.lower())
-    for m in _NUM.findall(md):
+    for m in _NUM.findall(md_no_dates):
         facts.add("num:" + _norm_num(m))
     for m in _WORD.findall(md.lower()):
         if m not in _STOP:
@@ -912,7 +913,7 @@ def test_end_to_end_one_doc(tmp_path: Path) -> None:
 - [ ] **Step 3: Run the fast tests to verify they pass (slow test deselected)**
 
 Run: `python -m pytest tests/test_ocr_runner.py -v -m "not slow"`
-Expected: PASS (2 passed, 1 deselected)
+Expected: PASS (4 passed, 1 deselected — includes the `is_renderable` guard test added in hardening below)
 
 - [ ] **Step 4: Lint and commit**
 
@@ -922,6 +923,20 @@ ruff check --fix benchmarks/run_ocr_mlx.py tests/test_ocr_runner.py
 git add benchmarks/run_ocr_mlx.py tests/test_ocr_runner.py
 git commit -m "feat(ocr): MLX OCR-suite runner — render, transcribe, score vs silver"
 ```
+
+> **Post-review hardening (applied during execution, commit 4fc7721).** Integration
+> review surfaced two cross-module defects, both fixed in the runner:
+> - **Per-doc error isolation + non-PDF skip + crash-safe writes.** The builder can
+>   place `.docx` (and any text-layer source) into the sample tier, but the renderer
+>   is PDF-only. The runner now has an `is_renderable(source)` guard (PDF only —
+>   `.docx` is skipped with a logged row, since the pixels→markdown pipeline doesn't
+>   apply to it), wraps each doc in `try/except` so one bad doc records an `error`
+>   row instead of crashing the run, and re-writes the results JSON after EVERY doc
+>   so a mid-run crash preserves completed work.
+> - **Folder-balanced `--max-docs` cap.** The cap now uses the builder's
+>   `_stratified(docs, max_docs)` (deterministic, folder-balanced) instead of a
+>   path-order slice, and logs the per-folder breakdown — so small high-value folders
+>   like `contract_proposal` are represented, not truncated off the tail.
 
 ---
 
@@ -960,14 +975,20 @@ omission, per the spec).
 - [ ] **Step 4: Run the budgeted tiers per surviving model**
 
 ```bash
-# Tier B (OCR-hard) — all 29 contract_proposal + a capped draw from the rest
-python benchmarks/run_ocr_mlx.py --model <model-id> --tier ocr_hard --max-docs 80 --max-pages 8
+# Tier B (OCR-hard). --max-docs applies a deterministic FOLDER-BALANCED stratified
+# draw (not a path-order truncation), so contract_proposal / bid_docs / arch_admin
+# are each represented; the CAP log prints the per-folder breakdown. Raise --max-docs
+# to cover more of the 505 at the cost of wall-clock. Non-PDF sources are auto-skipped
+# (logged); only renderable PDFs are scored.
+python benchmarks/run_ocr_mlx.py --model <model-id> --tier ocr_hard --max-docs 90 --max-pages 8
 # Tier C (stratified text-layer sample)
 python benchmarks/run_ocr_mlx.py --model <model-id> --tier sample --max-pages 8
 # Gold candidates (after the ~25 hand-verified gold .md files exist; see Step 5)
 python benchmarks/run_ocr_mlx.py --model <model-id> --tier gold_candidate --max-pages 8
 ```
-Expected: one `ocr-suite-mlx-<ts>.json` per run with a `mean_f1` and per-doc rows.
+Expected: one `ocr-suite-mlx-<ts>.json` per run with `mean_f1`, `mean_num_f1`,
+`page_error_docs`, and per-doc rows (rewritten after every doc, so a mid-run crash
+keeps completed results).
 
 - [ ] **Step 5: Hand-verify the gold anchor (calibration)**
 
