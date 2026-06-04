@@ -1,0 +1,56 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pypdfium2 as pdfium
+
+from benchmarks.build_ocr_eval_set import build_manifest, is_ocr_hard, silver_path
+
+
+def test_is_ocr_hard_predicate() -> None:
+    assert is_ocr_hard(local_text="", silver_text="x" * 200, min_bytes=50) is True
+    assert is_ocr_hard(local_text="y" * 200, silver_text="x" * 200, min_bytes=50) is False
+    assert is_ocr_hard(local_text="", silver_text="", min_bytes=50) is False
+
+
+def test_silver_path_mirrors_source(tmp_path: Path) -> None:
+    root = tmp_path / "training-data"
+    cache = root / "_derived" / "rag_parsed"
+    src = root / "(01) proj" / "bid_docs" / "plan.pdf"
+    assert silver_path(src, root, cache) == cache / "(01) proj" / "bid_docs" / "plan.pdf.md"
+
+
+def test_build_manifest_classifies_blank_pdf_as_ocr_hard(tmp_path: Path) -> None:
+    root = tmp_path / "training-data"
+    cache = root / "_derived" / "rag_parsed"
+    src_dir = root / "(01) proj" / "bid_docs"
+    src_dir.mkdir(parents=True)
+    doc = pdfium.PdfDocument.new()
+    doc.new_page(612, 792)
+    doc.save(str(src_dir / "scan.pdf"))
+    doc.close()
+    sp = cache / "(01) proj" / "bid_docs" / "scan.pdf.md"
+    sp.parent.mkdir(parents=True)
+    sp.write_text("# Scan\nFoundation $1,000.00 on 03/18/25.\n" * 5)
+
+    manifest = build_manifest(root, cache, sample_size=0, gold_size=0)
+    hard = [d for d in manifest["docs"] if d["tier"] == "ocr_hard"]
+    assert len(hard) == 1
+    assert hard[0]["source"].endswith("scan.pdf")
+    assert hard[0]["id"] == "(01) proj/bid_docs/scan.pdf"
+    assert manifest["counts"]["ocr_hard"] == 1
+
+
+def test_unreadable_pdf_excluded_not_counted_ocr_hard(tmp_path: Path) -> None:
+    root = tmp_path / "training-data"
+    cache = root / "_derived" / "rag_parsed"
+    src_dir = root / "(01) proj" / "bid_docs"
+    src_dir.mkdir(parents=True)
+    (src_dir / "corrupt.pdf").write_bytes(b"%PDF-1.4 this is not a real pdf")
+    sp = cache / "(01) proj" / "bid_docs" / "corrupt.pdf.md"
+    sp.parent.mkdir(parents=True)
+    sp.write_text("# Real silver content here, plenty of bytes.\n" * 5)
+
+    manifest = build_manifest(root, cache, sample_size=0, gold_size=0)
+    assert manifest["counts"]["ocr_hard"] == 0
+    assert manifest["counts"]["unreadable"] == 1
