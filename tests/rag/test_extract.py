@@ -1,10 +1,17 @@
 import importlib.util
 import os
+import types
 from pathlib import Path
 
 import pytest
 
-from joist_llm.rag.extract import chunk_text, find_empty_cached, parse_documents, reparse_empty
+from joist_llm.rag.extract import (
+    _join_markdown_pages,
+    chunk_text,
+    find_empty_cached,
+    parse_documents,
+    reparse_empty,
+)
 from tests.rag.stubs import FakeParser
 
 
@@ -180,6 +187,51 @@ def test_find_empty_cached_includes_uncached_docs(tmp_path):
     cache.mkdir(parents=True)
     empties = find_empty_cached(tmp_path, cache, min_bytes=50)
     assert [p.name for p in empties] == ["never_parsed.pdf"]
+
+
+def test_join_markdown_pages_joins_success_skips_failed():
+    """_join_markdown_pages must short-circuit on success=False before touching .markdown."""
+    fake = types.SimpleNamespace(
+        pages=[
+            types.SimpleNamespace(success=True, markdown="page one text"),
+            # Failed page has no .markdown attribute — filter must not touch it.
+            types.SimpleNamespace(success=False, error="ocr failed"),
+            types.SimpleNamespace(success=True, markdown="page three text"),
+        ]
+    )
+    assert _join_markdown_pages(fake) == "page one text\n\npage three text"
+
+
+def test_reparse_empty_max_docs_caps_attempts_including_still_empty(tmp_path):
+    """max_docs must cap attempt count — still_empty docs count as attempts."""
+    cache = tmp_path / "_derived" / "rag_parsed"
+    d = cache / "p" / "bid_docs"
+    d.mkdir(parents=True)
+    for name in ("a.pdf", "b.pdf", "c.pdf"):
+        _make_doc(tmp_path, "p", "bid_docs", name)
+        (d / f"{name}.md").write_text("")
+    # FakeParser(text="") -> ":: <name>" after strip ~8 bytes < 50 -> still_empty
+    parser = FakeParser(text="")
+    stats = reparse_empty(tmp_path, cache, parser, min_bytes=50, max_docs=2)
+    assert stats["still_empty"] == 2
+    assert stats["reparsed"] == 0
+    # Exactly 2 parse attempts were made
+    assert len(parser.calls) == 2
+    # The 3rd doc (sorted last: c.pdf) was never attempted — cache still empty string
+    assert (d / "c.pdf.md").read_text() == ""
+
+
+def test_reparse_empty_counts_failed(tmp_path):
+    """A parser that always raises should be counted as failed, not still_empty or reparsed."""
+    _make_doc(tmp_path, "p", "bid_docs", "broken.pdf")
+    cache = tmp_path / "_derived" / "rag_parsed"
+    d = cache / "p" / "bid_docs"
+    d.mkdir(parents=True)
+    (d / "broken.pdf.md").write_text("")
+    stats = reparse_empty(tmp_path, cache, FakeParser(fail=True), min_bytes=50)
+    assert stats["failed"] == 1
+    assert stats["reparsed"] == 0
+    assert stats["still_empty"] == 0
 
 
 @pytest.mark.slow

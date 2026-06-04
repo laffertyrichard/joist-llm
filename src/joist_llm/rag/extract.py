@@ -1,7 +1,6 @@
-"""Local text extraction + chunking, and the quota-metered parse cache (Task 2).
-
-This task adds only chunk_text; the Parser protocol and parse_documents are added in
-Task 2 so the module grows in reviewable steps.
+"""Local and cloud document parsers behind a unified Parser protocol, the
+quota-metered parse cache (parse_documents / reparse_empty), empty-cache detection,
+and char-window chunking (chunk_text).
 """
 
 from __future__ import annotations
@@ -80,9 +79,15 @@ class LlamaParseParser:
         )
         # result.markdown is a Markdown object whose .pages is a list of per-page
         # results; successful pages carry .markdown text, failed pages carry .error
-        # and no markdown. Join only the successful pages — a fully-failed doc yields
+        # and no .markdown. Join only the successful pages — a fully-failed doc yields
         # "" and is counted still_empty by reparse_empty rather than crashing.
-        return "\n\n".join(page.markdown for page in result.markdown.pages if page.success)
+        return _join_markdown_pages(result.markdown)
+
+
+def _join_markdown_pages(markdown) -> str:
+    """Join the successful pages of a LlamaParse v2 Markdown result. Failed pages
+    (success=False, no .markdown) contribute nothing — a fully-failed doc yields ""."""
+    return "\n\n".join(page.markdown for page in markdown.pages if page.success)
 
 
 def _in_scope(path: Path) -> bool:
@@ -151,14 +156,18 @@ def reparse_empty(
     """Re-parse ONLY the empty/missing cache entries (via an OCR-capable parser),
     overwriting them in place. Non-empty cache is never touched. A doc that still
     yields < min_bytes after re-parse is counted as still_empty, not silently dropped.
+
+    max_docs caps the number of parse attempts (each attempt uploads + spends quota),
+    so it bounds spend even when docs come back still_empty or failed.
     """
-    reparsed = still_empty = failed = pages_used = 0
+    attempted = reparsed = still_empty = failed = pages_used = 0
     for path in find_empty_cached(root, cache, min_bytes):
-        if max_docs is not None and reparsed >= max_docs:
+        if max_docs is not None and attempted >= max_docs:
             break
         pages = _page_count(path)
         if max_pages is not None and pages_used + pages > max_pages:
             break
+        attempted += 1
         try:
             markdown = parser.to_markdown(path)
         except Exception:
