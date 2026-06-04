@@ -144,13 +144,15 @@ def _stratified(records: list[dict], size: int) -> list[dict]:
     for f in folders:
         group = by_folder[f]
         quota = min(len(group), -(-remaining // folders_left))  # ceil division
+        folders_left -= 1
+        if quota <= 0:  # quota exhausted by earlier folders; take nothing here
+            continue
         if quota >= len(group):
             picked.extend(group)
         else:
             stride = len(group) / quota
             picked.extend(group[int(i * stride)] for i in range(quota))
         remaining -= quota
-        folders_left -= 1
     return picked[:size]
 
 

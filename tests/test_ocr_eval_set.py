@@ -97,3 +97,19 @@ def test_build_manifest_samples_text_layer(tmp_path: Path) -> None:
     assert manifest["counts"]["sample"] == 2
     assert manifest["counts"]["gold_candidates"] == 1
     assert any(d.get("gold_candidate") for d in manifest["docs"])
+
+
+def test_stratified_size_smaller_than_folder_count() -> None:
+    """Regression: size < number of folders must not divide-by-zero. With size=1 and
+    3 folders, `remaining` hits 0 before the last folders, giving them quota 0."""
+    from benchmarks.build_ocr_eval_set import _stratified
+
+    recs = (
+        [{"source": f"a/arch_admin/{i}", "folder": "arch_admin"} for i in range(5)]
+        + [{"source": f"a/bid_docs/{i}", "folder": "bid_docs"} for i in range(5)]
+        + [{"source": f"a/contract_proposal/{i}", "folder": "contract_proposal"} for i in range(5)]
+    )
+    picked = _stratified(recs, 1)
+    assert len(picked) == 1
+    # size=2 across 3 folders also fine (no zero-quota crash)
+    assert len(_stratified(recs, 2)) == 2
