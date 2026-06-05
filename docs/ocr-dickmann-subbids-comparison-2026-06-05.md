@@ -5,27 +5,41 @@
 **Goal:** On *real* vendor sub-bid PDFs, which local VLM better preserves the fields
 downstream bid extraction needs — and does dots.ocr's known brittleness reproduce?
 
-## Verdict
+> **Revised 2026-06-05 (v2):** after running the dots.ocr **native-prompt** retest the
+> handoff asked for. The v1 verdict was confounded by a prompt mismatch — the
+> "JSON-bbox-leakage" degeneration was a **prompt artifact and is gone under the native
+> prompt**. This is now a *tradeoff*, not a clean olmOCR win. See "Native-prompt retest"
+> below; the v1 generic-prompt findings are retained but marked as such.
 
-**olmOCR wins for the bid pipeline.** It transcribed the correct contract total on
-**14/14 priced docs**, never looped, and never leaked model scaffolding. dots.ocr got
-**13/14 totals** — it lost `doors_gfb`'s `$2,972.01` because a 320-row empty-`<tr>`
-loop ran out the token budget and **truncated the output mid-table, before the Total
-line**. So the looping is not just cosmetic noise: on at least one doc it caused real
-data loss. dots.ocr does capture *more header metadata* than olmOCR (dates, REP/Terms,
-vendor blocks, deposit schedules) and on clean docs its tables are slightly richer, but
-it pays for that with **two degeneration modes** — empty-row looping (2 docs, severe)
-and **raw JSON bbox-block leakage** (2 docs) — neither of which olmOCR exhibits. The
-prior empty-output brittleness did **not** reproduce: both models produced non-empty
-output on all 15 docs. Recommendation: **olmOCR as the pipeline parser.** dots.ocr's
-extra header capture is not worth its degeneration risk, even with an empty-row stripper,
-because stripping does not recover the truncated total and does not touch the JSON leak.
+## Verdict (v2)
+
+**This is a tradeoff, not a clean win.** **olmOCR is the safe default** — 14/14 priced
+totals, clean markdown, **zero degeneration of any kind**, but thinner on header
+metadata and per-line detail. **dots.ocr under its native prompt
+(`"Extract the text content from this image."`) is a viable *richer* alternative** — it
+captures more headers/dates/terms and far richer per-room line items (e.g. `cabinets`
+now emits every room's QTY/RATE/AMOUNT plus the Payment Schedule, beating olmOCR on that
+doc), its mean fact-F1 vs olmOCR **rises to 0.8555** (num-F1 0.8219, both up from the
+generic run), and the **JSON-bbox-block leakage that sank v1's recommendation is
+entirely gone** (0/15 docs). Its remaining blocker is **not** prompt mismatch and **not**
+JSON leakage but a **prompt-independent greedy-decode loop**: on exactly 2/15 docs
+(`doors_gfb`=320, `castconcrete`=232 empty `<tr>` rows, identical to the generic run)
+the model repeats blank table rows. That loop is structurally strippable (rows are
+appended *after* real content) **except** on `doors_gfb`, where it truncates the output
+before the footer and **permanently loses the `$2,972.01` total** — so dots-native is
+**13/14 totals vs olmOCR's 14/14**. Established finding #1 holds in both runs: **0/15
+empties** either model; the prior empty-output brittleness did not reproduce.
+**Recommendation: olmOCR as the safe default parser; dots.ocr-native as a richer option
+*if* paired with a loop mitigation** (repetition penalty / `max_tokens` guard /
+empty-row early-stop). The v1 "JSON-buried, don't deploy even with a stripper" objection
+is **retracted** — it was the generic-prompt confound.
 
 ## Setup
 
 - **Models:** `mlx-community/olmOCR-7B-0725-8bit` (run `151127`) and
-  `mlx-community/dots.ocr-8bit` (run `153133`), both via mlx-vlm with our
-  `ocr_extract` prompt.
+  `mlx-community/dots.ocr-8bit` (runs `153133` generic-prompt and `160438` native-prompt),
+  all via mlx-vlm. olmOCR + dots-generic used our `ocr_extract` prompt; dots-native used
+  upstream's `"Extract the text content from this image."` (see Native-prompt retest).
 - **Sample:** seeded random 15-doc draw (`seed=0`, `sample=15`, `skip_tilde=true`) from
   `training-data/.../2515R_dickmann.../sub_bids`. The `drawn[]` lists in both parse
   manifests are **byte-identical** — same 15 PDFs, same order, confirmed.
@@ -70,6 +84,52 @@ chimney/flooring; those are legitimate *description-only rows* in 4-column table
 real content with empty trailing cells — not degeneration. Only **doors_gfb and
 castconcrete** truly loop.) **olmOCR loops on 0/15 and leaks JSON on 0/15.**
 
+> The counts above are the **generic-prompt** dots run (`153133`), our `ocr_extract`
+> prompt. The native-prompt retest below shows the JSON-bbox column was a prompt artifact.
+
+## Native-prompt retest (dots.ocr) — the v1-correcting result
+
+The v1 handoff explicitly warned that dots.ocr was driven through the generic mlx-vlm
+worker with our `ocr_extract` prompt, and that its failures might be prompt/template
+mismatch. We sourced dots.ocr's **native** text prompt from upstream
+(`rednote-hilab/dots.ocr`, `dots_ocr/utils/prompts.py`:
+`prompt_ocr = "Extract the text content from this image."`, saved to
+`benchmarks/prompts/dots_native_ocr.txt`) and re-ran **dots.ocr only**, same
+`seed=0`/`sample=15`/`max_pages=8`, with `--prompt benchmarks/prompts/dots_native_ocr.txt`
+(run `160438`). olmOCR is unchanged. New compare: `ocr-compare-20260605-162634.json`.
+
+**Before → after (generic `153133` → native `160438`), grep-verified:**
+
+| signal | generic prompt | native prompt | verdict |
+|---|---|---|---|
+| mean fact-F1 vs olmOCR | 0.8373 | **0.8555** | up |
+| mean num-F1 vs olmOCR | 0.7829 | **0.8219** | up |
+| empties (dots) | 0/15 | 0/15 | unchanged — finding #1 holds |
+| **JSON-bbox-block leakage** | cabinets=7, framing=10 | **0/15** | **prompt artifact — GONE** |
+| empty-`<tr>` looping (row-anchored) | doors=320, castconcrete=232 | **doors=320, castconcrete=232** | **identical — prompt-independent** |
+| priced totals captured | 13/14 (loses doors_gfb) | **13/14 (loses doors_gfb)** | unchanged |
+
+Two things flipped, two held:
+
+1. **JSON-bbox leakage was a prompt artifact and is now gone (0/15).** Under the native
+   prompt, `cabinets` and `framing` produce **clean, rich markdown tables**, not raw
+   `[{"bbox":…,"category":…,"text":…}]` blocks. Spot-checked native `cabinets`: full
+   per-room line items with QTY/RATE/AMOUNT (Kitchen Perimeter `32,109.53`, Island
+   `9,506.70`, Laundry, Game Room, Casita Bath, …) **plus a Payment Schedule** — genuinely
+   *richer than olmOCR* on that doc. Native `framing` carries the `Total: $15,960` cleanly,
+   no JSON. **This retracts v1's "JSON-buried, not strippable" degeneration mode** — it was
+   exactly the generic-prompt confound the handoff cautioned against.
+
+2. **Empty-row looping is real and prompt-independent.** Counts are byte-for-byte
+   identical across prompts (doors=320, castconcrete=232; 0 elsewhere). Both models ran
+   greedy (temp=0.0); olmOCR never loops, dots loops on these two specific table grids.
+   This is a **decode-time repetition fragility**, not a prompt issue.
+
+3. **`doors_gfb` total still lost under the native prompt** — no `2,972.01`, no "Total";
+   the 320-row loop still truncates before the footer. So **dots-native = 13/14 priced
+   totals, olmOCR = 14/14** (unchanged from v1, but the cause is confirmed prompt-
+   independent).
+
 ## Per-doc field coverage
 
 `✓` present & correct · `~` partial/garbled · `✗` absent. **T** = filename Total
@@ -78,7 +138,7 @@ present verbatim.
 | doc (trade) | model | Vendor | Total (T) | Date | Pay terms | Line items | Incl/Excl | notes |
 |---|---|---|---|---|---|---|---|---|
 | cabinets (cabinetry) | olm | ✓ | ✓ 120,791.86 | ✗ | ✓ | ✓ clean tables | scope notes | full, clean markdown |
-| | dots | ✓ | ✓ 120,791.86 | ✓ 10/16/25 | ✓ | ~ **in JSON blocks** | scope notes | 7 bbox-leak blocks; extraction-hostile |
+| | dots | ✓ | ✓ 120,791.86 | ✓ 10/16/25 | ✓ | generic: ~ JSON blocks → **native: ✓ rich tables** | ✓ scope + Pay Sched | **native: clean, richer than olm**; generic leaked 7 bbox blocks |
 | castconcrete (concrete) | olm | ✗ vendor | ✓ 8,296.00 | ✗ | ✗ | ✓ 1 item | note | terse 601c, no header |
 | | dots | ✓ ACS | ✓ 8,296.00 | ✓ 10/24/25 | ✓ **50% DN 50% at Del** | ✓ + REP table | note | richer header, then 231-row loop |
 | ceiling (fascia) | olm | ~ no co. | ✓ 5,155.00 | ✗ | ✗ | ✓ | — | bare table |
@@ -104,21 +164,27 @@ present verbatim.
 | flooring (flooring) | olm | ~ no co. | ✓ 59,579.42 | ✓ | ✗ | ✓ 13 rows | — | clean table |
 | | dots | ~ no co. | ✓ 59,579.42 | ✓ | ✗ | ~ **diverges** | — | richer table but line items differ from olm |
 | framing (framing) | olm | ✓ Cornerstone | ✓ 15,960 | ✓ | ✗ | ✓ scope rows | — | clean |
-| | dots | ✓ Cornerstone | ✓ 15,960 | ✓ | ✗ | ~ **split JSON** | — | half the rows dumped as bbox JSON |
+| | dots | ✓ Cornerstone | ✓ 15,960 | ✓ | ✗ | generic: ~ split JSON → **native: ✓ clean rows + Total** | — | generic dumped half the rows as bbox JSON; **native is clean** |
 | appliances (spec sheet) | olm | ✓ AZ Appl | — n/a | ✗ | ✗ | spec contents | — | not a priced bid |
 | | dots | ✓ AZ Appl | — n/a | ✓ 3/6/26 | ✗ | spec contents | — | richer spec table |
 
-**Total recall: olmOCR 14/14, dots.ocr 13/14** (dots misses `doors_gfb`).
+**Total recall: olmOCR 14/14, dots.ocr 13/14** (dots misses `doors_gfb`; unchanged under
+the native prompt). dots rows above reflect the **generic** run except where a
+**native:** outcome is called out — `cabinets` and `framing` move from JSON-leaked to
+clean rich markdown under the native prompt; the `doors_gfb` truncation and `castconcrete`
+loop are identical across prompts.
 
 ## Qualitative findings
 
-**Line-item tables + quantities + amounts (extraction-critical): olmOCR.** It got every
-priced total and never lost a table to runaway generation. dots.ocr is *competitive on
-clean docs* and sometimes richer (more line rows on `flooring`/`cabinets`, scope rows on
-`chimney`/`fireplace`), but on the two structured-table docs it degenerates: `doors_gfb`
-truncated before the total, and `cabinets`/`framing` shoved the line-item tables inside
-raw JSON layout blocks (`[{"bbox":[…],"category":"Table","text":"<table>…"}]`) that a
-naive markdown parser will not read.
+**Line-item tables + quantities + amounts (extraction-critical): olmOCR is safest; dots
+is often richer once prompted natively.** olmOCR got every priced total and never lost a
+table to runaway generation. dots.ocr under the **native** prompt is frequently *richer*
+on line items (full per-room QTY/RATE/AMOUNT on `cabinets` — beating olmOCR there — plus
+scope rows on `chimney`/`fireplace`/`demo`), and its prior `cabinets`/`framing` JSON-block
+breakage **disappears** under the native prompt. Its one surviving structured-table
+failure is the greedy-decode loop: `doors_gfb` still truncates before the total. (The
+v1-era JSON-layout-block leakage described as a second degeneration mode was a
+**generic-prompt artifact** — see Native-prompt retest — and is retracted.)
 
 **Header metadata + inclusions/exclusions: dots.ocr.** It is consistently thicker on the
 header band — it caught dates olmOCR dropped (`cabinets`, `doors`, `castconcrete`),
@@ -129,18 +195,19 @@ entirely (`castconcrete`, `flooring` lose the issuing company). On the two clean
 contract docs both already nail Inclusions/Exclusions (`countertops`, `drywall`,
 `electric`, `fire_suppr`).
 
-**Is the looping strippable or corrupting?** *Structurally* strippable, *but already
-caused loss.* The empty rows are **appended after the real line items inside a single
-`<tbody>`** — never interleaved with real data — so a column-agnostic regex
-(`<tr>(<td>\s*</td>)+</tr>` → delete) cleans `castconcrete` perfectly and its total
-survives. **However, on `doors_gfb` the 320-row loop consumed the generation budget and
-the output was cut off mid-loop, before the Total line was ever emitted** — so there is
-nothing to recover by stripping; the `$2,972.01` is simply gone. Net: the loop is
-benign *only when it finishes generating the real content first*; when it fires before
-the document's footer, it costs real fields. The **JSON bbox-leakage** (`cabinets`,
-`framing`) is a separate, worse problem — it is not noise to strip but the model's
-internal layout-detector output leaking in place of markdown; recovering the tables
-means parsing nested JSON, and on `framing` the Total line lives inside that JSON.
+**Is the looping strippable or corrupting? (prompt-independent — holds in both runs.)**
+*Structurally* strippable, *but already caused loss on one doc.* The empty rows are
+**appended after the real line items inside a single `<tbody>`** — never interleaved with
+real data — so a column-agnostic regex (`<tr>(<td>\s*</td>)+</tr>` → delete) cleans
+`castconcrete` perfectly and its total survives. **However, on `doors_gfb` the 320-row
+loop consumed the generation budget and the output was cut off mid-loop, before the Total
+line was ever emitted** — so there is nothing to recover by stripping; the `$2,972.01` is
+simply gone. Net: the loop is benign *only when it finishes generating the real content
+first*; when it fires before the document's footer, it costs real fields. This is the
+**single remaining dots blocker** — a greedy-decode (temp=0.0) repetition fragility on
+specific table grids, identical under both prompts; it needs a *decode-time* mitigation
+(repetition penalty / `max_tokens` guard / empty-row early-stop), not a prompt change and
+not just a post-hoc stripper.
 
 **Number fidelity flag (not adjudicated).** On `flooring` the two models *disagree* on
 several line items — dots emits `MIDNIGHT OIL 220 SF @ 41.10 = 9,042.00`, an
@@ -149,30 +216,41 @@ while olmOCR has `3,633 SF @ 4.30 = 15,621.90`. Both still land the same `$59,57
 grand total. Which line-item set is correct cannot be decided without the source PDF;
 flag it for the gold-set pass, don't assume either is invented.
 
-## Recommendation
+## Recommendation (v2 — tradeoff)
 
-1. **Adopt olmOCR-7B as the sub-bid pipeline parser.** 14/14 totals, 0 loops, 0 JSON
-   leaks, 0 truncations, clean markdown that downstream extraction can read directly.
-   Its only real weakness is occasionally dropping the vendor company name and header
-   dates — additive metadata, not the extraction-critical line items.
-2. **Do not deploy dots.ocr for structured-table bids,** even with an empty-row stripper.
-   The stripper handles `castconcrete` but cannot recover `doors_gfb`'s truncated total
-   or `cabinets`/`framing`'s JSON-buried tables. Its richer header capture is real but
-   not worth two degeneration modes plus a total loss.
-3. **Established finding #1 holds:** dots.ocr's prior empty-output brittleness did **not**
-   reproduce — 0/15 empties. Real priced bids are standard enough that it always emits
-   *something*; the failure mode here is over-generation, not silence.
+1. **olmOCR-7B as the safe default parser.** 14/14 totals, **zero degeneration ever**
+   (0 loops, 0 leaks, 0 truncations), clean markdown that downstream extraction reads
+   directly. Its only weakness is being occasionally thin on header band — dropping the
+   vendor company name (`castconcrete`, `flooring`) and some dates — additive metadata,
+   not extraction-critical line items.
+2. **dots.ocr (native prompt) is a viable *richer* alternative — gated on a loop
+   mitigation.** Once driven with its native prompt it leaks no JSON, scores higher vs
+   olmOCR (F1 0.8555, num-F1 0.8219), and is frequently *richer* on both headers
+   (dates, REP/Terms `50% DN 50% at Delivery`, vendor blocks, more exclusions) and line
+   items (`cabinets` per-room detail + Payment Schedule). Its **only** remaining blocker
+   is the 2/15 greedy-decode loop, one instance of which (`doors_gfb`) loses a total. Pair
+   it with a decode-time loop guard and it becomes the higher-recall option. The v1
+   "don't deploy even with a stripper / JSON-buried" objection is **retracted** —
+   that was the generic-prompt confound.
+3. **Established finding #1 holds in both runs:** dots.ocr's prior empty-output
+   brittleness did **not** reproduce — 0/15 empties, generic *and* native. Real priced
+   bids are standard enough that it always emits *something*; the failure mode here is
+   over-generation, not silence.
 
 ### Follow-ups
 
-1. **Build the empty-row + JSON-block sanitizer** anyway (`<tr>(<td>\s*</td>)+</tr>`
-   delete; unwrap `[{"bbox":…,"text":"…"}]` → its `text`) so dots.ocr stays usable as a
-   fallback and so we can A/B its richer headers against olmOCR.
-2. **Gold-verify the divergent docs** (`flooring` line items, `castconcrete`/`flooring`
+1. **Mitigate the greedy-decode table loop** (the key dots blocker): add a repetition
+   penalty, a `max_tokens` guard, or an empty-row early-stop, then re-run `doors_gfb` /
+   `castconcrete` and confirm the `doors_gfb` total is recovered. This is what stands
+   between dots-native and being the higher-recall pipeline parser.
+2. **Build the empty-row sanitizer** (`<tr>(<td>\s*</td>)+</tr>` → delete) as a cheap
+   post-process for dots output; cleans `castconcrete` losslessly (does *not* recover a
+   loop that truncated first — see item 1).
+3. **Gold-verify the divergent docs** (`flooring` line items, `castconcrete`/`flooring`
    vendor name) against source PDFs to settle which model's table is right — small set,
    high leverage.
-3. **Backfill olmOCR's header gaps**: a cheap second pass (or a header-targeted prompt)
-   to recover vendor name + date on the ~4 docs where olmOCR went too terse.
-4. **Investigate dots' truncation trigger** — whether raising `max_tokens` lets it finish
-   the `doors_gfb` loop and reach the Total (it would still need stripping), or whether
-   the loop is unbounded. Informs whether dots is salvageable at all for tables.
+4. **Backfill olmOCR's header gaps**: a cheap second pass (or header-targeted prompt) to
+   recover vendor name + date on the ~4 docs where olmOCR went too terse — or just route
+   those to dots-native once the loop is mitigated.
+
+*(The native-prompt eval is **done** — run `160438` — and is no longer a follow-up.)*
