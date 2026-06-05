@@ -128,6 +128,20 @@ def transcribe_doc(
         return "\n\n".join(parts), cells
 
 
+def select_docs(docs: list[dict], tier: str, ids: str | None = None) -> list[dict]:
+    """Pick which manifest docs to run. `ids` (comma-separated substrings of doc ids)
+    overrides the tier filter — used for targeted calibration runs over an exact set
+    of hand-verified gold docs, regardless of which tier they sit in."""
+    if ids:
+        wanted = [s for s in ids.split(",") if s]
+        return [d for d in docs if any(w in d["id"] for w in wanted)]
+    if tier == "gold_candidate":
+        return [d for d in docs if d.get("gold_candidate")]
+    if tier != "all":
+        return [d for d in docs if d["tier"] == tier]
+    return list(docs)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default=DEFAULT_MODEL)
@@ -145,14 +159,15 @@ def main() -> int:
         default=str(GOLD_DIR),
         help="dir of hand-verified gold .md for the calibration tier",
     )
+    ap.add_argument(
+        "--ids",
+        default=None,
+        help="comma-separated doc-id substrings; run exactly these docs (overrides --tier)",
+    )
     args = ap.parse_args()
 
     manifest = json.loads(Path(args.manifest).read_text())
-    docs = manifest["docs"]
-    if args.tier == "gold_candidate":
-        docs = [d for d in docs if d.get("gold_candidate")]
-    elif args.tier != "all":
-        docs = [d for d in docs if d["tier"] == args.tier]
+    docs = select_docs(manifest["docs"], args.tier, args.ids)
 
     # Build the output path up front so partial results survive a mid-run crash.
     RESULTS_DIR.mkdir(exist_ok=True)

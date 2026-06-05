@@ -83,3 +83,19 @@ def test_page_fraction_truncates_reference(tmp_path: Path) -> None:
     assert capped["f1"] > full["f1"]
     assert capped["page_fraction"] == 0.02
     assert full["page_fraction"] == 1.0
+
+
+def test_select_docs_tier_and_ids() -> None:
+    from benchmarks.run_ocr_mlx import select_docs
+
+    docs = [
+        {"id": "proj/bid_docs/a.pdf", "tier": "ocr_hard"},
+        {"id": "proj/contract_proposal/b.pdf", "tier": "sample", "gold_candidate": True},
+        {"id": "proj/arch_admin/c.pdf", "tier": "ocr_hard"},
+    ]
+    assert len(select_docs(docs, "ocr_hard")) == 2
+    assert len(select_docs(docs, "gold_candidate")) == 1
+    assert len(select_docs(docs, "all")) == 3
+    # ids overrides tier, matches by substring
+    picked = select_docs(docs, "ocr_hard", ids="contract_proposal/b,arch_admin/c")
+    assert {d["id"] for d in picked} == {"proj/contract_proposal/b.pdf", "proj/arch_admin/c.pdf"}
