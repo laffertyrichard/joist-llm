@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import random
 import sys
 import tempfile
 from datetime import datetime
@@ -142,6 +143,235 @@ def select_docs(docs: list[dict], tier: str, ids: str | None = None) -> list[dic
     return list(docs)
 
 
+def select_pdfs(
+    source_dir: Path | str,
+    *,
+    skip_tilde: bool = True,
+    sample: int | None = None,
+    seed: int = 0,
+) -> list[Path]:
+    """Pick PDFs under `source_dir` for a parse-only run over unlabeled vendor bids.
+
+    rglob order is unspecified, so the list is always `sorted` — the same draw must
+    reproduce across the two separate processes that OCR with model A and model B.
+    `.pdf` is matched case-insensitively (FS-independent). `skip_tilde` drops working
+    copies whose *basename* starts with `~`.
+
+    When `sample` is an int below the available count, return a deterministic,
+    trade-prefix-stratified draw: group by the first `_`-token of the stem, shuffle
+    each group with one `random.Random(seed)`, then round-robin across groups in
+    sorted-key order until `sample` files are taken. Same args → identical list.
+    """
+    pdfs = sorted(p for p in Path(source_dir).rglob("*") if p.suffix.lower() == ".pdf")
+    if skip_tilde:
+        pdfs = [p for p in pdfs if not p.name.startswith("~")]
+    if sample is None or sample >= len(pdfs):
+        return pdfs
+
+    rng = random.Random(seed)
+    groups: dict[str, list[Path]] = {}
+    for p in pdfs:
+        groups.setdefault(p.stem.split("_")[0], []).append(p)
+    for items in groups.values():
+        rng.shuffle(items)
+
+    queues = [groups[k] for k in sorted(groups)]
+    drawn: list[Path] = []
+    while len(drawn) < sample and any(queues):
+        for q in queues:
+            if q:
+                drawn.append(q.pop())
+                if len(drawn) >= sample:
+                    break
+    return drawn
+
+
+def _resolve_prompt(name_or_path: str | None) -> str:
+    """`--prompt`: None falls back to the existing ocr_extract prompt; an existing
+    path is read verbatim; anything else is treated as a prompt name via load_prompt."""
+    if name_or_path is None:
+        return load_prompt("ocr_extract")
+    p = Path(name_or_path)
+    if p.exists():
+        return p.read_text(encoding="utf-8")
+    return load_prompt(name_or_path)
+
+
+def _flatten_id(source: Path, parse_dir: Path) -> str:
+    """Doc-id for a sidecar .md: the path relative to parse_dir, '/'→'__', '.pdf'→'.md'."""
+    rel = source.relative_to(parse_dir).as_posix()
+    return rel[:-4].replace("/", "__") + ".md" if rel.lower().endswith(".pdf") else rel
+
+
+def compare_parse_dirs(dir_a: Path | str, dir_b: Path | str) -> dict:
+    """Compare two `ocr-md-<ts>/` dirs of unlabeled markdown by fact agreement.
+
+    With no ground truth, model-vs-model `fact_f1` is the signal: low f1 or an empty
+    sidecar flags a doc where the two models disagree (a likely hard/failed parse).
+    Docs present in only one dir are surfaced too — a hard failure shows up as a
+    missing OR empty file, so both are reported.
+    """
+    dir_a, dir_b = Path(dir_a), Path(dir_b)
+    files_a = {p.name: p for p in dir_a.glob("*.md")}
+    files_b = {p.name: p for p in dir_b.glob("*.md")}
+
+    paired: list[dict] = []
+    a_empty = b_empty = 0
+    for name in sorted(files_a.keys() & files_b.keys()):
+        md_a = files_a[name].read_text(encoding="utf-8", errors="ignore")
+        md_b = files_b[name].read_text(encoding="utf-8", errors="ignore")
+        sc = fact_f1(md_a, md_b)
+        a_e = len(md_a.strip()) < 50
+        b_e = len(md_b.strip()) < 50
+        a_empty += a_e
+        b_empty += b_e
+        paired.append(
+            {
+                "doc_id": name,
+                "f1": sc["f1"],
+                "num_f1": sc["num_f1"],
+                "a_chars": len(md_a.strip()),
+                "b_chars": len(md_b.strip()),
+                "a_empty": a_e,
+                "b_empty": b_e,
+            }
+        )
+    mean_f1 = round(sum(p["f1"] for p in paired) / len(paired), 4) if paired else 0.0
+    return {
+        "paired": paired,
+        "only_in_a": sorted(files_a.keys() - files_b.keys()),
+        "only_in_b": sorted(files_b.keys() - files_a.keys()),
+        "mean_f1": mean_f1,
+        "a_empty": a_empty,
+        "b_empty": b_empty,
+    }
+
+
+def run_parse_only(args: argparse.Namespace) -> int:
+    """Parse-only branch: OCR a folder of unlabeled PDFs with one model, write markdown
+    sidecars and a manifest recording the exact drawn set. No scoring (no silver/gold)."""
+    parse_dir = Path(args.parse_dir)
+    pdfs = select_pdfs(parse_dir, skip_tilde=args.skip_tilde, sample=args.sample, seed=args.seed)
+    prompt = _resolve_prompt(args.prompt)
+
+    RESULTS_DIR.mkdir(exist_ok=True)
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    md_dir = RESULTS_DIR / f"ocr-md-{ts}"
+    md_dir.mkdir(exist_ok=True)
+    out = RESULTS_DIR / f"ocr-parse-{ts}.json"
+
+    docs: list[dict] = []
+    log(
+        f"PARSE-ONLY model={args.model} dir={parse_dir} pdfs={len(pdfs)} "
+        f"skip_tilde={args.skip_tilde} sample={args.sample} seed={args.seed}"
+    )
+
+    def _save() -> None:
+        out.write_text(
+            json.dumps(
+                {
+                    "mode": "parse-only",
+                    "model": args.model,
+                    "parse_dir": str(parse_dir),
+                    "skip_tilde": args.skip_tilde,
+                    "sample": args.sample,
+                    "seed": args.seed,
+                    "max_pages": args.max_pages,
+                    "dpi": args.dpi,
+                    "prompt": args.prompt,
+                    "ts": ts,
+                    # Exact drawn set: lets a second-model run verify identical draw.
+                    "drawn": [str(p.relative_to(parse_dir).as_posix()) for p in pdfs],
+                    "docs": docs,
+                },
+                indent=1,
+            )
+        )
+
+    _save()
+    empty_n = 0
+    for i, src in enumerate(pdfs, 1):
+        rel = src.relative_to(parse_dir).as_posix()
+        print(f"  [{i}/{len(pdfs)}] {rel}...", end=" ", flush=True)
+        if not is_renderable(src):
+            print("SKIP non-pdf")
+            docs.append({"source_rel": rel, "source": str(src), "error": "non-pdf skipped"})
+            _save()
+            continue
+        try:
+            md, cells = transcribe_doc(
+                args.model,
+                src,
+                prompt,
+                dpi=args.dpi,
+                max_side=args.max_side,
+                max_pages=args.max_pages,
+                timeout_s=args.timeout,
+            )
+            md_name = _flatten_id(src, parse_dir)
+            (md_dir / md_name).write_text(md)
+            char_len = len(md.strip())
+            is_empty = char_len < 50
+            empty_n += is_empty
+            page_errors = sum(1 for c in cells if c["error"])
+            docs.append(
+                {
+                    "source_rel": rel,
+                    "source": str(src),
+                    "md": md_name,
+                    "char_len": char_len,
+                    "pages_run": len(cells),
+                    "page_errors": page_errors,
+                    "empty": is_empty,
+                }
+            )
+            print(
+                f"chars={char_len} pages={len(cells)} page_err={page_errors}"
+                f"{' EMPTY' if is_empty else ''}"
+            )
+        except Exception as e:  # one bad doc must not lose the whole run
+            print(f"ERROR {type(e).__name__}")
+            docs.append(
+                {"source_rel": rel, "source": str(src), "error": f"{type(e).__name__}: {e}"}
+            )
+        _save()
+
+    print("\n" + "=" * 70)
+    print(f"PARSE-ONLY — {args.model}  dir={parse_dir}")
+    print(f"  docs parsed: {len(docs)}   empty: {empty_n}")
+    print("=" * 70)
+    print(f"saved: {out}  (markdown: {md_dir})")
+    return 0
+
+
+def run_compare(args: argparse.Namespace) -> int:
+    """`--compare A B`: model-vs-model agreement table over two ocr-md dirs."""
+    dir_a, dir_b = Path(args.compare[0]), Path(args.compare[1])
+    rep = compare_parse_dirs(dir_a, dir_b)
+    print(f"COMPARE {dir_a}  vs  {dir_b}")
+    print(f"{'doc_id':<48} {'f1':>6} {'num_f1':>7} {'a_ch':>6} {'b_ch':>6}")
+    for p in rep["paired"]:
+        flag = " EMPTY" if (p["a_empty"] or p["b_empty"]) else ""
+        print(
+            f"{p['doc_id']:<48} {p['f1']:>6} {p['num_f1']:>7} "
+            f"{p['a_chars']:>6} {p['b_chars']:>6}{flag}"
+        )
+    print(
+        f"\nmean_f1={rep['mean_f1']}  paired={len(rep['paired'])}  "
+        f"a_empty={rep['a_empty']}  b_empty={rep['b_empty']}"
+    )
+    if rep["only_in_a"]:
+        print(f"only_in_a ({len(rep['only_in_a'])}): {rep['only_in_a']}")
+    if rep["only_in_b"]:
+        print(f"only_in_b ({len(rep['only_in_b'])}): {rep['only_in_b']}")
+
+    ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+    out = dir_a.parent / f"ocr-compare-{ts}.json"
+    out.write_text(json.dumps({"dir_a": str(dir_a), "dir_b": str(dir_b), **rep}, indent=1))
+    print(f"saved: {out}")
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", default=DEFAULT_MODEL)
@@ -164,7 +394,27 @@ def main() -> int:
         default=None,
         help="comma-separated doc-id substrings; run exactly these docs (overrides --tier)",
     )
+    # Parse-only mode (additive; does not touch the scoring path above).
+    ap.add_argument("--parse-dir", default=None, help="OCR an unlabeled PDF folder (no scoring)")
+    ap.add_argument("--skip-tilde", action="store_true", help="skip ~-prefixed working copies")
+    ap.add_argument("--sample", type=int, default=None, help="stratified random draw of N pdfs")
+    ap.add_argument("--seed", type=int, default=0, help="draw seed (reproducible)")
+    ap.add_argument(
+        "--prompt", default=None, help="prompt name or path; default ocr_extract prompt"
+    )
+    ap.add_argument(
+        "--compare",
+        nargs=2,
+        default=None,
+        metavar=("DIR_A", "DIR_B"),
+        help="model-vs-model agreement over two ocr-md dirs",
+    )
     args = ap.parse_args()
+
+    if args.compare:
+        return run_compare(args)
+    if args.parse_dir:
+        return run_parse_only(args)
 
     manifest = json.loads(Path(args.manifest).read_text())
     docs = select_docs(manifest["docs"], args.tier, args.ids)

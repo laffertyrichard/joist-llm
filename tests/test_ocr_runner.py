@@ -99,3 +99,103 @@ def test_select_docs_tier_and_ids() -> None:
     # ids overrides tier, matches by substring
     picked = select_docs(docs, "ocr_hard", ids="contract_proposal/b,arch_admin/c")
     assert {d["id"] for d in picked} == {"proj/contract_proposal/b.pdf", "proj/arch_admin/c.pdf"}
+
+
+def _touch_pdfs(root: Path, names: list[str]) -> None:
+    for n in names:
+        p = root / n
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"")
+
+
+def test_select_pdfs_all_sorted_recursive(tmp_path: Path) -> None:
+    from benchmarks.run_ocr_mlx import select_pdfs
+
+    _touch_pdfs(
+        tmp_path,
+        ["b/electrical_a.pdf", "a/tile_b.pdf", "tile_c.PDF", "notes.txt"],
+    )
+    got = select_pdfs(tmp_path)
+    assert [p.name for p in got] == ["tile_b.pdf", "electrical_a.pdf", "tile_c.PDF"]
+    # .PDF matched case-insensitively; .txt excluded; sorted by full path.
+    assert got == sorted(got)
+
+
+def test_select_pdfs_skip_tilde_on_basename(tmp_path: Path) -> None:
+    from benchmarks.run_ocr_mlx import select_pdfs
+
+    _touch_pdfs(tmp_path, ["~tile_wip.pdf", "tile_final.pdf", "sub/~e_draft.pdf"])
+    kept = select_pdfs(tmp_path, skip_tilde=True)
+    assert [p.name for p in kept] == ["tile_final.pdf"]
+    # without skip, all three return
+    assert len(select_pdfs(tmp_path, skip_tilde=False)) == 3
+
+
+def test_select_pdfs_sample_none_or_oversized_returns_all_sorted(tmp_path: Path) -> None:
+    from benchmarks.run_ocr_mlx import select_pdfs
+
+    names = ["electrical_a.pdf", "tile_b.pdf", "plumbing_c.pdf"]
+    _touch_pdfs(tmp_path, names)
+    assert select_pdfs(tmp_path, sample=None) == select_pdfs(tmp_path)
+    assert select_pdfs(tmp_path, sample=99) == select_pdfs(tmp_path)
+
+
+def test_select_pdfs_sample_deterministic_and_stratified(tmp_path: Path) -> None:
+    from benchmarks.run_ocr_mlx import select_pdfs
+
+    # 3 trades x 3 files each; a flat random draw could grab 5 of one trade.
+    names = [f"{trade}_{i}.pdf" for trade in ("electrical", "tile", "plumbing") for i in range(3)]
+    _touch_pdfs(tmp_path, names)
+
+    draw1 = select_pdfs(tmp_path, sample=6, seed=0)
+    draw2 = select_pdfs(tmp_path, sample=6, seed=0)
+    assert draw1 == draw2  # reproducible
+    assert len(draw1) == 6
+    trades = {p.stem.split("_")[0] for p in draw1}
+    assert len(trades) >= 2  # spread across trades, not one bucket
+    # round-robin stratification: 6 across 3 trades = 2 each
+    counts = {t: sum(1 for p in draw1 if p.stem.startswith(t)) for t in trades}
+    assert all(c == 2 for c in counts.values())
+
+
+def test_compare_parse_dirs_pairs_and_flags(tmp_path: Path) -> None:
+    from benchmarks.run_ocr_mlx import compare_parse_dirs
+
+    da, db = tmp_path / "a", tmp_path / "b"
+    da.mkdir()
+    db.mkdir()
+    doc1 = "Foundation bid for the project totals $1,250.00 due 03/18/25 for 16 joists."
+    (da / "doc1.md").write_text(doc1)
+    (db / "doc1.md").write_text(doc1)
+    doc2 = "Structural steel beam package priced at $9,400 with delivery on 04/01/25."
+    (da / "doc2.md").write_text(doc2)
+    (db / "doc2.md").write_text(doc2)
+    (da / "only_a.md").write_text("Concrete order $500.")  # missing in b
+    (db / "empty_b.md").write_text("x")  # < 50 chars -> b_empty
+    (da / "empty_b.md").write_text("Long enough content here padded out to pass fifty chars.")
+
+    out = compare_parse_dirs(da, db)
+    paired_ids = {p["doc_id"] for p in out["paired"]}
+    assert paired_ids == {"doc1.md", "doc2.md", "empty_b.md"}
+    assert out["only_in_a"] == ["only_a.md"]
+    assert out["only_in_b"] == []
+    # doc1/doc2 agree perfectly; empty_b disagrees (long vs near-empty) -> drags mean down.
+    d1 = next(p for p in out["paired"] if p["doc_id"] == "doc1.md")
+    assert d1["f1"] == 1.0
+    assert out["mean_f1"] < 1.0
+    eb = next(p for p in out["paired"] if p["doc_id"] == "empty_b.md")
+    assert eb["b_empty"] is True
+    assert eb["a_empty"] is False
+    assert out["b_empty"] == 1
+    assert out["a_empty"] == 0
+
+
+def test_compare_parse_dirs_empty_dirs_zero_mean(tmp_path: Path) -> None:
+    from benchmarks.run_ocr_mlx import compare_parse_dirs
+
+    da, db = tmp_path / "a", tmp_path / "b"
+    da.mkdir()
+    db.mkdir()
+    out = compare_parse_dirs(da, db)
+    assert out["paired"] == []
+    assert out["mean_f1"] == 0.0
