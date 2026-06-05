@@ -33,6 +33,10 @@ from benchmarks.run_vision_mlx import DEFAULT_MODEL, run_one  # noqa: E402
 MANIFEST = Path(__file__).parent / "prompts" / "ocr_eval_manifest.json"
 GOLD_DIR = Path(__file__).parent / "prompts" / "ocr_gold"
 
+# Below this many non-whitespace chars a markdown sidecar is treated as an empty/failed
+# parse. Shared by parse-time and compare-time so the two definitions can't drift.
+EMPTY_MD_CHARS = 50
+
 
 def log(msg: str) -> None:
     print(f"[{datetime.now():%H:%M:%S}] {msg}", flush=True)
@@ -212,6 +216,11 @@ def compare_parse_dirs(dir_a: Path | str, dir_b: Path | str) -> dict:
     sidecar flags a doc where the two models disagree (a likely hard/failed parse).
     Docs present in only one dir are surfaced too — a hard failure shows up as a
     missing OR empty file, so both are reported.
+
+    `fact_f1("","") == 1.0`, so two SIMULTANEOUS empty-output failures look like perfect
+    agreement. Since detecting empty failures is the whole point, the headline mean must
+    not reward that: report `mean_f1_all` (every pair) AND `mean_f1_nonempty` (only pairs
+    where neither side is empty) — the latter is the metric to trust. Same for num_f1.
     """
     dir_a, dir_b = Path(dir_a), Path(dir_b)
     files_a = {p.name: p for p in dir_a.glob("*.md")}
@@ -223,8 +232,8 @@ def compare_parse_dirs(dir_a: Path | str, dir_b: Path | str) -> dict:
         md_a = files_a[name].read_text(encoding="utf-8", errors="ignore")
         md_b = files_b[name].read_text(encoding="utf-8", errors="ignore")
         sc = fact_f1(md_a, md_b)
-        a_e = len(md_a.strip()) < 50
-        b_e = len(md_b.strip()) < 50
+        a_e = len(md_a.strip()) < EMPTY_MD_CHARS
+        b_e = len(md_b.strip()) < EMPTY_MD_CHARS
         a_empty += a_e
         b_empty += b_e
         paired.append(
@@ -238,12 +247,19 @@ def compare_parse_dirs(dir_a: Path | str, dir_b: Path | str) -> dict:
                 "b_empty": b_e,
             }
         )
-    mean_f1 = round(sum(p["f1"] for p in paired) / len(paired), 4) if paired else 0.0
+
+    def _mean(rows: list[dict], key: str) -> float:
+        return round(sum(r[key] for r in rows) / len(rows), 4) if rows else 0.0
+
+    nonempty = [p for p in paired if not (p["a_empty"] or p["b_empty"])]
     return {
         "paired": paired,
         "only_in_a": sorted(files_a.keys() - files_b.keys()),
         "only_in_b": sorted(files_b.keys() - files_a.keys()),
-        "mean_f1": mean_f1,
+        "mean_f1_all": _mean(paired, "f1"),
+        "mean_f1_nonempty": _mean(nonempty, "f1"),
+        "mean_num_f1_nonempty": _mean(nonempty, "num_f1"),
+        "nonempty_pairs": len(nonempty),
         "a_empty": a_empty,
         "b_empty": b_empty,
     }
@@ -316,7 +332,7 @@ def run_parse_only(args: argparse.Namespace) -> int:
             md_name = _flatten_id(src, parse_dir)
             (md_dir / md_name).write_text(md)
             char_len = len(md.strip())
-            is_empty = char_len < 50
+            is_empty = char_len < EMPTY_MD_CHARS
             empty_n += is_empty
             page_errors = sum(1 for c in cells if c["error"])
             docs.append(
@@ -362,7 +378,10 @@ def run_compare(args: argparse.Namespace) -> int:
             f"{p['a_chars']:>6} {p['b_chars']:>6}{flag}"
         )
     print(
-        f"\nmean_f1={rep['mean_f1']}  paired={len(rep['paired'])}  "
+        f"\nmean_f1_nonempty={rep['mean_f1_nonempty']}  "
+        f"mean_num_f1_nonempty={rep['mean_num_f1_nonempty']}  "
+        f"mean_f1_all={rep['mean_f1_all']}  "
+        f"paired={len(rep['paired'])} (nonempty={rep['nonempty_pairs']})  "
         f"a_empty={rep['a_empty']}  b_empty={rep['b_empty']}"
     )
     if rep["only_in_a"]:

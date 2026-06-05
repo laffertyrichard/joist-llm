@@ -182,7 +182,10 @@ def test_compare_parse_dirs_pairs_and_flags(tmp_path: Path) -> None:
     # doc1/doc2 agree perfectly; empty_b disagrees (long vs near-empty) -> drags mean down.
     d1 = next(p for p in out["paired"] if p["doc_id"] == "doc1.md")
     assert d1["f1"] == 1.0
-    assert out["mean_f1"] < 1.0
+    assert out["mean_f1_all"] < 1.0
+    # empty_b is excluded from the nonempty mean (b side empty) -> 1.0 over doc1/doc2.
+    assert out["mean_f1_nonempty"] == 1.0
+    assert out["nonempty_pairs"] == 2
     eb = next(p for p in out["paired"] if p["doc_id"] == "empty_b.md")
     assert eb["b_empty"] is True
     assert eb["a_empty"] is False
@@ -198,7 +201,57 @@ def test_compare_parse_dirs_empty_dirs_zero_mean(tmp_path: Path) -> None:
     db.mkdir()
     out = compare_parse_dirs(da, db)
     assert out["paired"] == []
-    assert out["mean_f1"] == 0.0
+    assert out["mean_f1_all"] == 0.0
+    assert out["mean_f1_nonempty"] == 0.0
+    assert out["mean_num_f1_nonempty"] == 0.0
+
+
+def test_compare_double_empty_excluded_from_nonempty_means(tmp_path: Path) -> None:
+    """fact_f1("","") == 1.0, so two simultaneous empty-output failures look like
+    perfect agreement. The nonempty-aware means must NOT reward that double-failure,
+    while the doc is still flagged a_empty/b_empty."""
+    from benchmarks.run_ocr_mlx import compare_parse_dirs
+
+    da, db = tmp_path / "a", tmp_path / "b"
+    da.mkdir()
+    db.mkdir()
+    good = "Foundation bid totals $1,250.00 due 03/18/25 for 16 joists overall."
+    (da / "good.md").write_text(good)
+    (db / "good.md").write_text(good)
+    (da / "both_empty.md").write_text("")  # both models failed
+    (db / "both_empty.md").write_text("")
+
+    out = compare_parse_dirs(da, db)
+    be = next(p for p in out["paired"] if p["doc_id"] == "both_empty.md")
+    assert be["a_empty"] is True and be["b_empty"] is True
+    assert be["f1"] == 1.0  # raw fact_f1 still 1.0 — that's why we exclude it
+    # mean over ALL pairs is inflated by the double-failure; nonempty mean is not.
+    assert out["mean_f1_all"] == 1.0
+    assert out["mean_f1_nonempty"] == 1.0  # only the 'good' pair counts -> 1.0
+    assert out["nonempty_pairs"] == 1
+    assert "mean_num_f1_nonempty" in out
+
+
+def test_compare_nonempty_mean_drops_disagreement(tmp_path: Path) -> None:
+    """A genuine model disagreement (both non-empty, different facts) lowers the
+    nonempty mean — the metric we actually trust."""
+    from benchmarks.run_ocr_mlx import compare_parse_dirs
+
+    da, db = tmp_path / "a", tmp_path / "b"
+    da.mkdir()
+    db.mkdir()
+    (da / "d.md").write_text("Steel beam package priced at $9,400 delivery 04/01/25 confirmed.")
+    (db / "d.md").write_text("Steel beam package priced at $7,100 delivery 09/02/25 revised.")
+    out = compare_parse_dirs(da, db)
+    assert out["nonempty_pairs"] == 1
+    assert out["mean_f1_nonempty"] < 1.0
+    assert out["mean_num_f1_nonempty"] < 1.0
+
+
+def test_empty_md_chars_constant_shared() -> None:
+    from benchmarks.run_ocr_mlx import EMPTY_MD_CHARS
+
+    assert EMPTY_MD_CHARS == 50
 
 
 def test_parse_default_excludes_tilde(tmp_path: Path) -> None:
