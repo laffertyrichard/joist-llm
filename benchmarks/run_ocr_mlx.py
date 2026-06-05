@@ -186,15 +186,17 @@ def select_pdfs(
     return drawn
 
 
-def _resolve_prompt(name_or_path: str | None) -> str:
-    """`--prompt`: None falls back to the existing ocr_extract prompt; an existing
-    path is read verbatim; anything else is treated as a prompt name via load_prompt."""
+def _resolve_prompt(name_or_path: str | None) -> tuple[str, str]:
+    """`--prompt` → (prompt_text, identifier). None falls back to the existing
+    ocr_extract prompt; an existing path is read verbatim; anything else is a prompt
+    name via load_prompt. The identifier is a stable string (prompt name or resolved
+    path) recorded in the manifest so two model runs can be verified to share a prompt."""
     if name_or_path is None:
-        return load_prompt("ocr_extract")
+        return load_prompt("ocr_extract"), "ocr_extract"
     p = Path(name_or_path)
     if p.exists():
-        return p.read_text(encoding="utf-8")
-    return load_prompt(name_or_path)
+        return p.read_text(encoding="utf-8"), str(p.resolve())
+    return load_prompt(name_or_path), name_or_path
 
 
 def _flatten_id(source: Path, parse_dir: Path) -> str:
@@ -251,8 +253,9 @@ def run_parse_only(args: argparse.Namespace) -> int:
     """Parse-only branch: OCR a folder of unlabeled PDFs with one model, write markdown
     sidecars and a manifest recording the exact drawn set. No scoring (no silver/gold)."""
     parse_dir = Path(args.parse_dir)
-    pdfs = select_pdfs(parse_dir, skip_tilde=args.skip_tilde, sample=args.sample, seed=args.seed)
-    prompt = _resolve_prompt(args.prompt)
+    skip_tilde = not args.keep_tilde  # exclude ~-prefixed WIP copies by DEFAULT
+    pdfs = select_pdfs(parse_dir, skip_tilde=skip_tilde, sample=args.sample, seed=args.seed)
+    prompt, prompt_id = _resolve_prompt(args.prompt)
 
     RESULTS_DIR.mkdir(exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -263,7 +266,7 @@ def run_parse_only(args: argparse.Namespace) -> int:
     docs: list[dict] = []
     log(
         f"PARSE-ONLY model={args.model} dir={parse_dir} pdfs={len(pdfs)} "
-        f"skip_tilde={args.skip_tilde} sample={args.sample} seed={args.seed}"
+        f"skip_tilde={skip_tilde} sample={args.sample} seed={args.seed} prompt={prompt_id}"
     )
 
     def _save() -> None:
@@ -273,12 +276,14 @@ def run_parse_only(args: argparse.Namespace) -> int:
                     "mode": "parse-only",
                     "model": args.model,
                     "parse_dir": str(parse_dir),
-                    "skip_tilde": args.skip_tilde,
+                    "skip_tilde": skip_tilde,
                     "sample": args.sample,
                     "seed": args.seed,
                     "max_pages": args.max_pages,
                     "dpi": args.dpi,
-                    "prompt": args.prompt,
+                    # Resolved prompt identity (name or path), not the raw flag, so two
+                    # model runs can be verified to have used the same prompt.
+                    "prompt": prompt_id,
                     "ts": ts,
                     # Exact drawn set: lets a second-model run verify identical draw.
                     "drawn": [str(p.relative_to(parse_dir).as_posix()) for p in pdfs],
@@ -396,7 +401,11 @@ def main() -> int:
     )
     # Parse-only mode (additive; does not touch the scoring path above).
     ap.add_argument("--parse-dir", default=None, help="OCR an unlabeled PDF folder (no scoring)")
-    ap.add_argument("--skip-tilde", action="store_true", help="skip ~-prefixed working copies")
+    ap.add_argument(
+        "--keep-tilde",
+        action="store_true",
+        help="include ~-prefixed WIP/superseded copies (excluded by default)",
+    )
     ap.add_argument("--sample", type=int, default=None, help="stratified random draw of N pdfs")
     ap.add_argument("--seed", type=int, default=0, help="draw seed (reproducible)")
     ap.add_argument(

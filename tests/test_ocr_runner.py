@@ -199,3 +199,36 @@ def test_compare_parse_dirs_empty_dirs_zero_mean(tmp_path: Path) -> None:
     out = compare_parse_dirs(da, db)
     assert out["paired"] == []
     assert out["mean_f1"] == 0.0
+
+
+def test_parse_default_excludes_tilde(tmp_path: Path) -> None:
+    """A bare `--parse-dir … --sample N` run (no --keep-tilde) must drop ~-prefixed
+    working copies. The CLI computes skip_tilde = not args.keep_tilde, so the default
+    selection excludes tilde files."""
+    from benchmarks.run_ocr_mlx import select_pdfs
+
+    _touch_pdfs(tmp_path, ["~tile_wip.pdf", "tile_final.pdf", "electrical_a.pdf"])
+    # default (keep_tilde False) -> skip_tilde True
+    keep_tilde = False
+    kept = select_pdfs(tmp_path, skip_tilde=not keep_tilde)
+    assert "~tile_wip.pdf" not in {p.name for p in kept}
+    assert {p.name for p in kept} == {"electrical_a.pdf", "tile_final.pdf"}
+    # opt-in keep -> tilde included
+    keep_tilde = True
+    assert len(select_pdfs(tmp_path, skip_tilde=not keep_tilde)) == 3
+
+
+def test_resolve_prompt_returns_stable_identifier(tmp_path: Path) -> None:
+    """The manifest needs a stable prompt id so two model runs can be verified to share
+    a prompt. Default → "ocr_extract"; a file path → its resolved absolute path."""
+    from benchmarks.run_ocr_mlx import _resolve_prompt
+
+    text, ident = _resolve_prompt(None)
+    assert ident == "ocr_extract"
+    assert isinstance(text, str) and text
+
+    pf = tmp_path / "custom_prompt.txt"
+    pf.write_text("Transcribe everything verbatim.")
+    text2, ident2 = _resolve_prompt(str(pf))
+    assert text2 == "Transcribe everything verbatim."
+    assert ident2 == str(pf.resolve())
