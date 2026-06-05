@@ -29,7 +29,7 @@ these, or was it prompt-mismatch?).
   shades, framing, …). Mostly 1–6 pages. Amount/date are in the filenames.
 - **Note:** some filenames are `~`-prefixed (e.g. `~tile_vbs_…`, `~plumbing_…`,
   `~framing_…`) — likely superseded/working versions. **Decide whether to include or
-  filter the `~` files** (suggest: exclude them for a cleaner set, ~85 docs).
+  filter the `~` files** (14 `~`-files, 87 non-`~`; suggest excluding `~` for a clean 87-doc set).
   Filenames contain commas and spaces — quote paths.
 
 ## ⚠️ The blocker to solve FIRST
