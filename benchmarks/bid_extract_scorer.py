@@ -33,19 +33,45 @@ def _list_f1(a: list, b: list) -> float:
     return _set_f1(sa, sb)
 
 
+# Filename trade tokens -> acceptable normalized vocab slug(s). The model is told to
+# normalize to the 22-slug vocab; the filename token is raw. A set allows defensible
+# variation on ambiguous trades (chimney/fireplace/ceiling). Curated for the Dickmann
+# sub_bids corpus; extend as new tokens appear.
+_TRADE_TOKEN_TO_VOCAB = {
+    "castconcrete": {"concrete"},
+    "ceiling": {"drywall", "framing", "specialty"},
+    "chimney": {"masonry", "specialty"},
+    "demo": {"demolition"},
+    "demojunk": {"demolition"},
+    "doors": {"windows_doors"},
+    "electric": {"electrical"},
+    "fire": {"specialty"},
+    "fireplace": {"specialty", "masonry"},
+}
+
+
+def _acceptable_trades(token: str) -> set[str]:
+    """Vocab slug(s) that count as a correct normalization of a filename token.
+    Tokens that are already a vocab slug (e.g. cabinets, flooring) accept themselves."""
+    t = (token or "").lower()
+    return _TRADE_TOKEN_TO_VOCAB.get(t, {t})
+
+
 def score_against_truth(cand: dict, truth: dict) -> dict:
     ca, ta = cand.get("total_amount"), truth.get("total_amount")
     amount_hit = ta is not None and isinstance(ca, (int, float)) and abs(ca - ta) <= AMOUNT_TOL
     trade_hit = bool(truth.get("trade")) and (
-        (cand.get("trade") or "").lower() == truth["trade"].lower()
+        (cand.get("trade") or "").lower() in _acceptable_trades(truth["trade"])
     )
     td, cd = truth.get("bid_date"), cand.get("bid_date")
     date_hit = bool(td) and cd == td
+    truth_has_amount = truth.get("total_amount") is not None
+    critical_pass = trade_hit and (amount_hit or not truth_has_amount)
     return {
         "amount_hit": bool(amount_hit),
         "trade_hit": bool(trade_hit),
         "date_hit": bool(date_hit),
-        "critical_pass": bool(amount_hit and trade_hit),
+        "critical_pass": bool(critical_pass),
     }
 
 
