@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from benchmarks.run_bid_extract import build_doc_record, list_doc_ids
 
@@ -19,12 +18,17 @@ def test_list_doc_ids_from_md_dir(tmp_path):
 
 def test_build_doc_record_applies_gate_and_truth(tmp_path):
     doc_id = "doors_gfb_20260331_2,972.01_03.31.26"
-    raw = json.dumps({
-        "trade": "doors", "total_amount": 2972.01,
-        "line_items": [{"description": "door", "total": 2972.01, "trade": "doors"}],
-        "trade_allocations": [{"trade": "doors", "amount": 2972.01}],
-    })
+    # The model normalizes the `doors` filename token to the vocab slug
+    # `windows_doors`; the scorer accepts that as a trade hit (critical_pass).
+    raw = json.dumps(
+        {
+            "trade": "windows_doors",
+            "total_amount": 2972.01,
+            "line_items": [{"description": "door", "total": 2972.01, "trade": "windows_doors"}],
+            "trade_allocations": [{"trade": "windows_doors", "amount": 2972.01}],
+        }
+    )
     rec = build_doc_record(doc_id, raw=raw, finish_reason="stop", wall_s=1.2)
     assert rec["gate_passed"] is True
     assert rec["truth"]["critical_pass"] is True
-    assert rec["parsed"]["trade"] == "doors"
+    assert rec["parsed"]["trade"] == "windows_doors"
