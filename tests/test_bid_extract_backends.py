@@ -31,6 +31,24 @@ def test_parse_openai_response_extracts_text_and_finish():
     assert finish == "stop"
 
 
+def test_parse_openai_response_reasoning_only_degrades_to_empty():
+    # a thinking model that ran out of budget mid-reasoning: message has only
+    # `reasoning`, no `content` — must not KeyError; returns "" so the gate flags it.
+    resp = {"choices": [{"message": {"reasoning": "let me think..."}, "finish_reason": "length"}]}
+    text, finish = parse_openai_response(resp)
+    assert text == ""
+    assert finish == "length"
+
+
+def test_chat_template_kwargs_passthrough():
+    payload = build_openai_payload(
+        "x", model="Qwen3-32B", chat_template_kwargs={"enable_thinking": False}
+    )
+    assert payload["chat_template_kwargs"] == {"enable_thinking": False}
+    # omitted by default (non-thinking models' templates may reject unknown kwargs)
+    assert "chat_template_kwargs" not in build_openai_payload("x", model="m")
+
+
 def test_session_request_roundtrip():
     req = session_request_dict("doc1", "Total $5.00", vendor_hint="ACME")
     assert req["doc_id"] == "doc1"
