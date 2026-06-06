@@ -92,14 +92,39 @@ sidecar dirs):
    (skips if the suite repo is absent) so it cannot silently drift.
 
 2. **`bid_extract_backends.py`** — `extract_bid(markdown, *, backend, model, hints) -> dict`.
-   - `backend="anthropic"` → Claude (Haiku/Sonnet) via the `anthropic` SDK (already
-     installed, v0.103.1) — the reference + Tier-3 last resort.
    - `backend="mlx"` → POST to the local OpenAI-compatible MLX server
      (`/v1/chat/completions`) — the local candidates.
-   Both build the *identical* messages (system + few-shot + user(markdown)) and run the
-   *identical* post-parse (`try_parse_json` → validate `trade`+`total_amount` →
-   `ensure_trade_allocations`). The model backend is the only variable — that is what
-   makes the comparison apples-to-apples with the real Haiku path.
+   - `backend="session"` → the **in-session Claude oracle** (see below) — serves the cloud
+     reference + Tier-3 last resort with **no API key and no cost**. (A `backend="anthropic"`
+     SDK path stays available for the day a real key is provided, but is not used this
+     cycle.)
+   All backends build the *identical* messages (system + few-shot + user(markdown)) and run
+   the *identical* post-parse (`try_parse_json` → validate `trade`+`total_amount` →
+   `ensure_trade_allocations`). The model backend is the only variable — that is what makes
+   the comparison apples-to-apples with the real extraction path.
+
+### In-session cloud oracle (`backend="session"`)
+
+Because this runs inside a Claude Code session, the cloud tier is served by the session
+agent instead of a paid API call. A Python subprocess cannot call back into the
+conversation, so it is a **two-phase file handoff**:
+
+1. `run_bid_extract.py --backend session --emit-requests` writes, for each doc, a request
+   bundle to `benchmarks/results/bid-session-<ts>/requests/<docid>.json` (the full
+   system + few-shot + user messages) plus a `MANIFEST`, then exits.
+2. The **agent** reads each request and writes the extracted schema JSON to
+   `.../responses/<docid>.json` (acting as the cloud model — applying the same prompt).
+3. `run_bid_extract.py --ingest-session bid-session-<ts>` reads the responses, runs them
+   through the *same* post-parse + gate as every other backend, and folds them in as the
+   cloud reference / Tier-3 outputs.
+
+**Caveat (recorded in the findings):** the in-session oracle is an Opus-class model, not
+literally Haiku/Sonnet — so it serves as a *high-quality* reference and a *strong cloud
+escalation* stand-in. This does **not** distort the headline cost metric: the cloud-call
+rate equals the rate at which **local** output fails the gate, which is independent of
+which cloud model would handle the residual. Agreement-vs-reference columns are scored
+against this Opus oracle; if exact Haiku/Sonnet parity numbers are later required, set a
+real `ANTHROPIC_API_KEY` and re-run `--backend anthropic`.
 
 3. **`bid_extract_gate.py`** — `gate(parsed, raw_response, *, max_tokens) -> GateResult`
    implementing the escalation trigger (completeness + integrity; see below). Pure,
@@ -126,7 +151,7 @@ No runtime coupling to the suite repo — only the prompt text is copied (sync-t
 extract_bid(input_text, backend, model, hints)
    ├─ truncate_terms_and_conditions
    ├─ messages = [system] + few-shot examples + [user(input_text)]
-   ├─ backend: anthropic(Haiku|Sonnet)  OR  mlx(Qwen3-*)
+   ├─ backend: mlx(Qwen3-*)  OR  session(in-session Claude oracle — cloud tier, no key)
    ├─ try_parse_json → validate(trade,total_amount) → ensure_trade_allocations
    ▼
 per-doc bid JSON  →  bid-<model>-<ts>/<docid>.json  +  results JSON
@@ -186,7 +211,7 @@ that resolution is **correct vs filename truth**:
 | 0 | pdfplumber + fast-local | free | % solved correctly here |
 | 1 | olmOCR + fast-local (when pdfplumber thin) | free | % rescued by OCR backup |
 | 2 | olmOCR + big-local | free | % rescued by the bigger model |
-| 3 | **Sonnet** (last resort) | **cloud $** | **residual % — the number to minimize** |
+| 3 | **cloud escalation** (in-session oracle this cycle; Sonnet in prod) | **cloud $ in prod** | **residual % — the number to minimize** |
 
 The pdfplumber-vs-olmOCR ablation is built in (Tier 0 vs Tier 1): it directly measures how
 much olmOCR rescues over traditional extraction — the "OCR as backup" question.
@@ -218,8 +243,10 @@ much olmOCR rescues over traditional extraction — the "OCR as backup" question
 Runs are **sequential** — 64 GB / ~61 GB Metal OOM ceiling means one local model warm at a
 time (swap the MLX server's model between runs), same pattern as the OCR sweep.
 
-- **Reference:** Haiku (`claude-haiku-4-5-20251001`); Sonnet (`claude-sonnet-4-6-20250514`)
-  doubles as Tier-3 and an upper reference.
+- **Reference + Tier-3 last resort:** served by the **in-session Claude oracle**
+  (`backend="session"`, no key, no cost) via the two-phase file handoff. The
+  `backend="anthropic"` SDK path (Haiku `claude-haiku-4-5-20251001` / Sonnet
+  `claude-sonnet-4-6-20250514`) remains available for a future keyed re-run.
 - **Fast local tier:** `mlx-community/Qwen3-30B-A3B-Instruct-2507-4bit` (MoE, ~16 GB,
   3B active — the interactive-latency candidate).
 - **Big local tier:** `mlx-community/Qwen3-32B-4bit` (dense, ~17 GB — quality ceiling).
@@ -233,9 +260,11 @@ latency recorded.
 
 Mirrors `run_ocr_mlx.py`: per-doc try/except, incremental crash-safe save, timestamped
 sidecar dirs. MLX-server-down or wrong-model-loaded → fail fast with a clear message
-(probe `/v1/models`). Missing `ANTHROPIC_API_KEY` → skip the Haiku/Sonnet tiers with an
-explicit notice; the local-only funnel still runs and filename-truth scoring still works
-(only the Haiku-agreement columns and the Tier-3 residual are unavailable).
+(probe `/v1/models`). With **no `ANTHROPIC_API_KEY`** (the default this cycle), the cloud
+tier routes to the in-session oracle (`backend="session"`) rather than erroring — the
+two-phase handoff means the run pauses for the agent to fill responses, then resumes at
+`--ingest-session`. A real key later flips the same tier to `backend="anthropic"` with no
+other change.
 
 ## Testing (TDD)
 
@@ -250,9 +279,9 @@ explicit notice; the local-only funnel still runs and filename-truth scoring sti
 ## Deliverables
 
 1. The modules + tests on `feat/local-bid-extraction-cascade`.
-2. Generated reference set (Haiku, Sonnet) + candidate runs (Qwen3-A3B, Qwen3-32B) over
-   the 15 docs, both inputs, with per-doc extraction sidecars (re-scorable without
-   re-running).
+2. Generated cloud-reference + Tier-3 set (in-session oracle) + candidate runs
+   (Qwen3-A3B, Qwen3-32B) over the 15 docs, both inputs, with per-doc extraction sidecars
+   (re-scorable without re-running).
 3. `docs/bid-extraction-local-vs-haiku-findings.md` — verdict: cascade accuracy,
    **cloud-call rate (the cost win)**, per-model corruption + JSON-reliability rates,
    latency, the recommended tier config, and the exact `BidExtractionService` backend-swap
@@ -260,8 +289,9 @@ explicit notice; the local-only funnel still runs and filename-truth scoring sti
 
 ## Prerequisites / open items
 
-- `ANTHROPIC_API_KEY` must be available to generate the Haiku/Sonnet reference (one-time
-  spend). Without it the local funnel runs but cloud-comparison columns are blank.
+- **No `ANTHROPIC_API_KEY` this cycle** — the cloud reference + Tier-3 are served by the
+  in-session Claude oracle (free) via the two-phase file handoff. The findings record that
+  the oracle is Opus-class, not literally Haiku/Sonnet (see In-session cloud oracle).
 - The MLX server launcher (`scripts/mlx_servers.sh`) must be able to serve each candidate
   model on an OpenAI-compatible port; confirm `Qwen3-30B-A3B-2507` and `Qwen3-32B` load
   under the memory budget when run one at a time.
