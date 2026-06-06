@@ -1,0 +1,42 @@
+# tests/test_bid_extract_prompt.py
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from benchmarks.bid_extract_prompt import (
+    BID_EXTRACTION_SYSTEM_PROMPT,
+    build_messages,
+    parse_and_postprocess,
+)
+
+SUITE = Path("/Users/mccully/projects/mccully-construction-suite-test")
+
+
+def test_build_messages_has_fewshot_and_final_user():
+    system, messages = build_messages("Total $1,000.00 cabinets", vendor_hint="ACME")
+    assert "construction bid extraction" in system.lower()
+    assert messages[-1]["role"] == "user"
+    assert "Total $1,000.00" in messages[-1]["content"]
+    assert any(m["role"] == "assistant" for m in messages[:-1])
+
+
+def test_parse_and_postprocess_fills_trade_allocations():
+    raw = '{"trade": "cabinets", "total_amount": 1000.0, "line_items": []}'
+    out = parse_and_postprocess(raw)
+    assert out["trade_allocations"]  # ensure_trade_allocations populated it
+
+
+def test_parse_and_postprocess_handles_garbage():
+    assert parse_and_postprocess("not json at all") is None
+
+
+@pytest.mark.skipif(not SUITE.exists(), reason="suite repo not present")
+def test_system_prompt_matches_suite_source():
+    src = (SUITE / "shared-libraries/utilities/llm_extraction_prompts.py").read_text()
+    anchor = '"trade_allocations":'
+    assert anchor in BID_EXTRACTION_SYSTEM_PROMPT
+    assert anchor in src
+    assert "windows_doors" in BID_EXTRACTION_SYSTEM_PROMPT
+    assert "windows_doors" in src
