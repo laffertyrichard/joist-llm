@@ -1,0 +1,52 @@
+{
+  "doc_id": "fire_suppression_valley_fire_20251222_1,485.00_12.22.25",
+  "vendor_name": "Valley Fire Sprinkler",
+  "total_amount": 1485.00,
+  "line_items": [
+    {
+      "description": "Relocate up to five fire sprinklers",
+      "quantity": 5,
+      "unit": "sprinklers",
+      "unit_price": null,
+      "total": 1485.00
+    }
+  ],
+  "inclusions": [
+    "Labor & material included.",
+    "Fire sprinkler system to comply with National Fire Protection NFPA 13D.",
+    "AHJ to be the City of Scottsdale.",
+    "All work to be scheduled as directed by the contractor.",
+    "Concealed heads with white cover plates in livable areas.",
+    "GC to completely cover all CPVC fire sprinkler piping with CPVC compatible insulation.",
+    "GC to continue to ensure ALL wires are not touching fire sprinkler CPVC piping after the fire sprinkler rough inspection has passed.",
+    "All sprinkler piping to be covered by drywall ceiling. No exposed piping.",
+    "We do not provide continued protection of our fire sprinkler system from other trade's work.",
+    "GC to remove all drywall necessary for us to install the new fire sprinklers."
+  ],
+  "exclusions": [
+    "Design and permit. City inspection fee covered under GC's building permit in Scottsdale.",
+    "Sales tax.",
+    "Bond.",
+    "Fire sprinkler lines to be insulated by others with CPVC compatible insulation.",
+    "Freeze protection.",
+    "Coring.",
+    "Drilling any decorative ceiling beams.",
+    "Wiring of any kind to include the protection of our fire sprinkler pipe from any trade's work or materials. This includes electrical and low voltage wiring.",
+    "Underground fire supply lines and testing/flushing of underground fire lines.",
+    "Drywall removal, repair, patching or painting.",
+    "Fire alarm systems or supervision.",
+    "Damage to fire sprinkler system or property due to future remodeling/renovations.",
+    "Exterior fire protection: covered entries, patios & decks.",
+    "Fire pumps.",
+    "Smoke or heat detectors.",
+    "Powder coat painting for sprinkler head escutcheon.",
+    "Lifts/scaffolding.",
+    "Exposed fire sprinkler piping.",
+    "Exposed fire sprinkler piping insulation or any insulation of the fire sprinkler system.",
+    "Copper fire sprinkler piping."
+  ],
+  "scope_summary": "Relocate up to five fire sprinklers at the Dickmann Remodel project (6633 N Palm Canyon Dr, Phoenix, AZ 85018) per NFPA 13D with concealed heads and white cover plates in livable areas. Labor and materials included.",
+  "payment_terms": "All invoices are due and payable within (30) days.",
+  "includes_materials": true,
+  "includes_labor": true
+}

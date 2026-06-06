@@ -1,0 +1,27 @@
+{
+  "doc_id": "fireplace_az_fire_17880_26,950.00_rev_04.09.26",
+  "vendor_name": "Arizona Fire Features",
+  "total_amount": 26950.00,
+  "line_items": [
+    {
+      "description": "SML-96BRT-VEN\nGREAT ROOM 96 SUMMIT LINEAR W/ BEDROCK TRADITIONAL NATURAL GAS WITH COMPLETE CHIMNEY SYSTEM, CHASE TOP, AIR KIT , LOGS AND ELECTRONIC IGNITION KIT, INSTALLED",
+      "quantity": 1,
+      "unit": null,
+      "unit_price": 23850.00,
+      "total": 23850.00
+    },
+    {
+      "description": "ENE RS012 CHIMNEY FAN\nRS012 CHIMNEY FAN",
+      "quantity": 1,
+      "unit": null,
+      "unit_price": 3100.00,
+      "total": 3100.00
+    }
+  ],
+  "inclusions": [],
+  "exclusions": ["CHASE TOPS, SHROUDS, LOGS AND ELECTRONICS ARE NOT INCLUDED UNLESS LISTED ABOVE."],
+  "scope_summary": "Supply and installation of a 96\" Summit Linear gas fireplace with complete chimney system, chase top, air kit, logs, and electronic ignition kit, plus an RS012 chimney fan, at 10116 North Relic Rock Road.",
+  "payment_terms": null,
+  "includes_materials": true,
+  "includes_labor": true
+}

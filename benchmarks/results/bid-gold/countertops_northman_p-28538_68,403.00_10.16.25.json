@@ -1,0 +1,46 @@
+{
+  "doc_id": "countertops_northman_p-28538_68,403.00_10.16.25",
+  "vendor_name": "Northman Marble & Granite LLC",
+  "total_amount": 68403.00,
+  "line_items": [
+    {"description": "687.9 sq ft - 10 Slabs 2CM Quartzite Taj Mahal Satin @ AZT", "quantity": 687.9, "unit": "sq ft", "unit_price": null, "total": null},
+    {"description": "413.4 sq ft Countertop", "quantity": 413.4, "unit": "sq ft", "unit_price": null, "total": null},
+    {"description": "17.5 sq ft - 6\" Splash", "quantity": 17.5, "unit": "sq ft", "unit_price": null, "total": null},
+    {"description": "3.1 sq ft - 15.5\" Splash", "quantity": 3.1, "unit": "sq ft", "unit_price": null, "total": null},
+    {"description": "434.0 sq ft Fabrication", "quantity": 434.0, "unit": "sq ft", "unit_price": null, "total": null},
+    {"description": "434.0 sq ft Installation", "quantity": 434.0, "unit": "sq ft", "unit_price": null, "total": null},
+    {"description": "316.5 lin ft Finished Edge - Mitered Edge", "quantity": 316.5, "unit": "lin ft", "unit_price": null, "total": null},
+    {"description": "101.6 lin ft Finished Edge - No Lam Flat Polish", "quantity": 101.6, "unit": "lin ft", "unit_price": null, "total": null},
+    {"description": "14.4 lin ft Finished Edge - Waterfall Panel Edging", "quantity": 14.4, "unit": "lin ft", "unit_price": null, "total": null},
+    {"description": "4.5 lin ft Appliance Edge", "quantity": 4.5, "unit": "lin ft", "unit_price": null, "total": null},
+    {"description": "3 - 22\" Undermount Sink Cutout", "quantity": 3, "unit": "ea", "unit_price": null, "total": null},
+    {"description": "6 - 20\" Undermount Sink Cutout", "quantity": 6, "unit": "ea", "unit_price": null, "total": null},
+    {"description": "1 - 16\" Drop-In Sink Cutout", "quantity": 1, "unit": "ea", "unit_price": null, "total": null},
+    {"description": "1 - 35\" Farmer Sink Cutout", "quantity": 1, "unit": "ea", "unit_price": null, "total": null},
+    {"description": "2 - 16\" Clipped Corner", "quantity": 2, "unit": "ea", "unit_price": null, "total": null},
+    {"description": "2 - 25\" Clipped Corner", "quantity": 2, "unit": "ea", "unit_price": null, "total": null},
+    {"description": "1 - 64\" Bump-Out", "quantity": 1, "unit": "ea", "unit_price": null, "total": null},
+    {"description": "Subtotal: KITCHEN, MASTER BATH, LAUNDRY/ DROP ZONE, POWDER, GUEST BATH 1: Vanity Top, Niche, Bench; CASITA: Bath, Shower Niche, Guest Living Dry Bar; LOWER LEVEL: BATH 2: Vanity Top, Niche, Bench; GAMEROOM.", "quantity": null, "unit": null, "unit_price": null, "total": 64353.00},
+    {"description": "56.5 sq ft - 1 Slab 2CM Soapstone Soapstone @ The Stone Collection", "quantity": 56.5, "unit": "sq ft", "unit_price": null, "total": null},
+    {"description": "23.1 sq ft Countertop", "quantity": 23.1, "unit": "sq ft", "unit_price": null, "total": null},
+    {"description": "23.1 sq ft Fabrication", "quantity": 23.1, "unit": "sq ft", "unit_price": null, "total": null},
+    {"description": "23.1 sq ft Installation", "quantity": 23.1, "unit": "sq ft", "unit_price": null, "total": null},
+    {"description": "18.7 lin ft Finished Edge - Mitered Edge", "quantity": 18.7, "unit": "lin ft", "unit_price": null, "total": null},
+    {"description": "5.2 lin ft Finished Edge - Waterfall Panel Edging", "quantity": 5.2, "unit": "lin ft", "unit_price": null, "total": null},
+    {"description": "Subtotal: KITCHEN/ LIVING ROOM: Lower Bar.", "quantity": null, "unit": null, "unit_price": null, "total": 4050.00},
+    {"description": "Plumbing Disconnect (ea) - By Others", "quantity": null, "unit": null, "unit_price": null, "total": null},
+    {"description": "Tear Out - Existing Countertops - By Others", "quantity": null, "unit": null, "unit_price": null, "total": null},
+    {"description": "Subtotal: Other Items", "quantity": null, "unit": null, "unit_price": null, "total": 0.00}
+  ],
+  "inclusions": [
+    "Indicated listed materials, template (if necessary), and installation (including materials necessary to set stone)"
+  ],
+  "exclusions": [
+    "Any plumbing, electrical, drywall repair, painting, cabinet work, leveling, or other work necessary for completion of this project",
+    "Corbels or other support systems are the responsibility of the owner and will not be provided or installed by Northman"
+  ],
+  "scope_summary": "Supply and install stone countertops (2CM Quartzite Taj Mahal Satin and 2CM Soapstone) throughout the Dickmann Residence including kitchen, master bath, laundry/drop zone, powder, guest baths, casita, lower level, and gameroom. Scope includes material, fabrication, installation, edge treatments, sink cutouts, and custom features.",
+  "payment_terms": "Quote good for 7 days; 65% deposit due at contract signing for jobs $2,000 or more, balance due upon substantial completion; full payment due at contract signing for jobs under $2,000; credit/debit card subject to 3% convenience charge (4% for American Express); credit card accepted only on jobs $10,000 or less; final balance due within 10 days of substantial completion or customer responsible for all collection costs including attorney fees",
+  "includes_materials": true,
+  "includes_labor": true
+}

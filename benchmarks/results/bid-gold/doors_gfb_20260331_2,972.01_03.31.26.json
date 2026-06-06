@@ -1,0 +1,34 @@
+{
+  "doc_id": "doors_gfb_20260331_2,972.01_03.31.26",
+  "vendor_name": "GFB Construction",
+  "total_amount": 2972.01,
+  "line_items": [
+    {
+      "description": "RO 3/0x8/0 - Interior Single Prehung - Solid Core - Primed - Kerfed FJ Jambs - Top & Bottom Vents",
+      "quantity": null,
+      "unit": null,
+      "unit_price": null,
+      "total": 686.90
+    },
+    {
+      "description": "RO 1/10x8/0 - Exterior Single Prehung - Fiberglass - Primed - Composite Jambs - Top & Bottom Vents",
+      "quantity": null,
+      "unit": null,
+      "unit_price": null,
+      "total": 1835.11
+    },
+    {
+      "description": "Install Exterior 8/0 Door - Threshold Sealed/Jambs Foamed",
+      "quantity": null,
+      "unit": null,
+      "unit_price": null,
+      "total": 450.00
+    }
+  ],
+  "inclusions": [],
+  "exclusions": [],
+  "scope_summary": "Supply and install one interior solid-core prehung door and one exterior fiberglass prehung door, including threshold sealing and jamb foaming on the exterior unit.",
+  "payment_terms": "Make all checks payable to GFB Construction",
+  "includes_materials": true,
+  "includes_labor": true
+}

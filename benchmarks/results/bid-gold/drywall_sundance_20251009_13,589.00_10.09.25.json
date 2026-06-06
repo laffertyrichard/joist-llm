@@ -1,0 +1,43 @@
+{
+  "doc_id": "drywall_sundance_20251009_13,589.00_10.09.25",
+  "vendor_name": "Sundance Industries, LLC",
+  "total_amount": null,
+  "line_items": [
+    {
+      "description": "Ceiling area at remodeled areas: To spray an average of 6\" of open cell foam at roof deck (I didn't see where this was specified so I am doing it as a line item) Include open-cell spray insulation where specified at north wall repairs.",
+      "quantity": null,
+      "unit": null,
+      "unit_price": null,
+      "total": 1850.00
+    },
+    {
+      "description": "Exterior walls aat remodeled area: R-19 unfaced batts\nGarage common wall: R-19 unfaced batts\nAll new walls: R-19 unfaced batts",
+      "quantity": null,
+      "unit": null,
+      "unit_price": null,
+      "total": 1125.00
+    },
+    {
+      "description": "To install drywall hang, tape & texture complete (90/10)\nSquare bead at windows & corners\n5/8\" drywall at all new walls only\nAllowance of 50 patches throughout home or approx 100 man hours",
+      "quantity": null,
+      "unit": null,
+      "unit_price": null,
+      "total": 13589.00
+    }
+  ],
+  "inclusions": [
+    "Open-cell spray insulation where specified at north wall repairs",
+    "Square bead at windows & corners",
+    "5/8\" drywall at all new walls only",
+    "Allowance of 50 patches throughout home or approx 100 man hours"
+  ],
+  "exclusions": [
+    "Sales tax",
+    "Kerf metal at doors",
+    "Any other work other than mentioned above"
+  ],
+  "scope_summary": "Insulation and drywall proposal for the Dickman Residence remodel covering open-cell spray foam at roof deck, R-19 unfaced batts at exterior/garage/new walls, and full drywall hang, tape, and texture (90/10) with patches. Pricing is subject to field measurement verification.",
+  "payment_terms": "Insulation: 100% due upon completion of insulation (75% if blowing at later date), 25% final due upon completion of blown ceiling. Drywall: 75% progress billing due after hanging (no taping to start until paid in full), 25% final billing due after sheetrock is complete, taping & texturing. Punch list & change orders after final payment received in full. Invoices due within 30 days; 1.5% compound interest per month on invoices over 30 days.",
+  "includes_materials": true,
+  "includes_labor": true
+}

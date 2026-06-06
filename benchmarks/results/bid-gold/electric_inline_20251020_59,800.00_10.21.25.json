@@ -1,0 +1,52 @@
+{
+  "doc_id": "electric_inline_20251020_59,800.00_10.21.25",
+  "vendor_name": "Inline Electrical Resources, Inc.",
+  "total_amount": 59800.00,
+  "line_items": [
+    {
+      "description": "LED Tape Lighting as Per Plans – to be confirmed on site with designed and GC rep. (ALLOWANCE – not included in base bid)",
+      "quantity": null,
+      "unit": null,
+      "unit_price": null,
+      "total": 11200.00
+    }
+  ],
+  "inclusions": [
+    "Inline to perform all electrical demo, make-safe and layout.",
+    "Inline to have free and clear access to all areas including removed drywall and tongue and groove for relocation or new electrical additions. Inline not responsible for removal of drywall and/or tongue and groove for purposes of remodel construction.",
+    "Coordinate with other trades for layout.",
+    "Repurpose existing panels for new circuits and loads as per plans and site visit.",
+    "All panels to remain as existing with new loads added.",
+    "Provide circuits, conduit, wiring, boxes, and supports per NEC and city requirements.",
+    "Ensure all GFCI/AFCI protection, smoke detectors, and code-required outlets are included.",
+    "Update panel schedules as required to accommodate new loads.",
+    "Rough in for new sauna as per job walk – not shown on plans.",
+    "Inline to supply typical dimmer switches for all dimmable fixtures throughout and replace all existing switches and coverplates with typical screw type throughout.",
+    "Supply and install 6\" recessed cans as existing – tbd on final can selection with designer – price subject to change.",
+    "Provide all junction boxes, supports, and trim for relocation and new locations as per plans.",
+    "Provide and install all receptacles, switches, dimmers, and cover plates to replace all existing and new location devices as per plans.",
+    "Includes rough in for designer supplied items (drawer plug strips, pop-ups, etc.)",
+    "Replace floor box covers in great room",
+    "White plug mold in kitchen and bar area on underside of traditional upper cabinets."
+  ],
+  "exclusions": [
+    "All work not specifically listed above or shown on plans provided.",
+    "Light Fixtures to be supplied by designer or owner. (recessed cans included in Inline base bid)",
+    "Low Voltage wiring, devices, and terminations.",
+    "Cutting device boxes into cabinets. To be done by cabinet installer, Inline to coordinate with cabinet contractor and GC.",
+    "Liability for errors or omissions in designs by others, nor inadequacies of materials and equipment specified or supplied by others.",
+    "Material cost increases between acceptance of bid and notice to proceed if input costs increase exceeds 5%.",
+    "Delays in construction, emergency calls and site walkthroughs – additional requested site walkthroughs and call outs will be billed at $200.00 per trip.",
+    "Tax on materials, if applicable.",
+    "Bonding and/or special insurance requirements.",
+    "Independent electrical testing if required.",
+    "Permits and Utility charges or fees.",
+    "Core-Drilling, Cut, patch and repair of all surfaces, including, but not limited to, concrete, drywall, stucco, and roof materials.",
+    "Arc flash study.",
+    "Protection devices coordination study."
+  ],
+  "scope_summary": "Full electrical scope for the Dickmann Residence remodel including demo, rough-in, panel repurposing, lighting, and trim devices; lump-sum base bid excludes LED tape lighting allowance ($11,200) and all items listed under Exclusions U.N.O.",
+  "payment_terms": "30% of project quotation due upon initial mobilization. Bid is valid for 30 days from the date above. All changes, delays and additions are subject to change order following initial mobilization.",
+  "includes_materials": true,
+  "includes_labor": true
+}

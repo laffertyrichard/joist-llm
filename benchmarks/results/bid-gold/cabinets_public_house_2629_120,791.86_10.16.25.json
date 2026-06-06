@@ -1,0 +1,125 @@
+{
+  "doc_id": "cabinets_public_house_2629_120,791.86_10.16.25",
+  "vendor_name": "Public House Creative LLC",
+  "total_amount": 120791.86,
+  "line_items": [
+    {
+      "description": "Kitchen Perimeter",
+      "quantity": 1,
+      "unit": null,
+      "unit_price": 32109.5335,
+      "total": 32109.53
+    },
+    {
+      "description": "Kitchen Island",
+      "quantity": 1,
+      "unit": null,
+      "unit_price": 9506.70325,
+      "total": 9506.70
+    },
+    {
+      "description": "Her Master Bathroom",
+      "quantity": 1,
+      "unit": null,
+      "unit_price": 7175.509,
+      "total": 7175.51
+    },
+    {
+      "description": "His Master Bathroom",
+      "quantity": 1,
+      "unit": null,
+      "unit_price": 3176.0355,
+      "total": 3176.04
+    },
+    {
+      "description": "Powder",
+      "quantity": 1,
+      "unit": null,
+      "unit_price": 3192.145,
+      "total": 3192.15
+    },
+    {
+      "description": "Guest Bed 1 Hallway",
+      "quantity": 1,
+      "unit": null,
+      "unit_price": 2743.125,
+      "total": 2743.13
+    },
+    {
+      "description": "Guest Bed 1",
+      "quantity": 1,
+      "unit": null,
+      "unit_price": 3576.3475,
+      "total": 3576.35
+    },
+    {
+      "description": "Guest Bath 1",
+      "quantity": 1,
+      "unit": null,
+      "unit_price": 7502.33275,
+      "total": 7502.33
+    },
+    {
+      "description": "Drop Zone",
+      "quantity": 1,
+      "unit": null,
+      "unit_price": 6521.35,
+      "total": 6521.35
+    },
+    {
+      "description": "Laundry",
+      "quantity": 1,
+      "unit": null,
+      "unit_price": 19124.3415,
+      "total": 19124.34
+    },
+    {
+      "description": "Game Room",
+      "quantity": 1,
+      "unit": null,
+      "unit_price": 12365.342,
+      "total": 12365.34
+    },
+    {
+      "description": "Downstairs Bathroom",
+      "quantity": 1,
+      "unit": null,
+      "unit_price": 4511.25675,
+      "total": 4511.26
+    },
+    {
+      "description": "Casita Living",
+      "quantity": 1,
+      "unit": null,
+      "unit_price": 5688.60325,
+      "total": 5688.60
+    },
+    {
+      "description": "Casita Bath",
+      "quantity": 1,
+      "unit": null,
+      "unit_price": 3599.233,
+      "total": 3599.23
+    }
+  ],
+  "inclusions": [
+    "All material and labor to build, finish, deliver and install",
+    "Euro Style Frameless cabinet boxes (3/4\" White Birch UV coated ply)",
+    "Salice Soft Close door hinges",
+    "Blum Undermount Soft Close drawer slides",
+    "1/2\" pre-finished baltic birch UV coated ply dovetail drawer boxes",
+    "Finished ends on all exposed sides of cabinetry and end panels where noted per line item",
+    "In cabinet shelves edgebanded 3/4\" white birch UV coated material",
+    "Hardware install per line item (hardware must be present on first day of install)"
+  ],
+  "exclusions": [
+    "Demo, electrical, plumbing, or drywall work",
+    "Door or drawer pull hardware",
+    "Appliance panel installation (any appliance panels provided by PHC will be installed by others)",
+    "Finished flooring (all cabinets to be installed before finished flooring unless noted otherwise)"
+  ],
+  "scope_summary": "Public House Creative LLC estimates custom Euro-style frameless cabinetry for 14 areas of the Dickmann Residence, including kitchen perimeter, island, bathrooms, laundry, game room, casita, and other rooms. Price covers all materials and labor to build, finish, deliver, and install.",
+  "payment_terms": "10% deposit to start renderings; 40% production deposit to start production; 40% delivery draw due on PHC delivery date; final 10% due upon completion of install. Cash or check preferred; credit/debit accepted with 3.5% fee.",
+  "includes_materials": true,
+  "includes_labor": true
+}

@@ -1,0 +1,20 @@
+{
+  "doc_id": "demo_junk_away_co_2023_9,250.00_01.29.26",
+  "vendor_name": "JUNK AWAY",
+  "total_amount": 9250.00,
+  "line_items": [
+    {
+      "description": "Saw cut and demo concrete in 8 different locations, including a total of approx 175 LF of saw cut and approx 120 SF of concrete demo. The cuts near the stairs/walls will be difficult and time consuming. Return to install rebar and epoxy as needed for stairs. Return to pour approx 90 SF of concrete to fill plumbing/electrical channels. Return to pour approx 30 SF to concrete to form two sets of 2-step stairs.",
+      "quantity": 1,
+      "unit": null,
+      "unit_price": 9250.00,
+      "total": 9250.00
+    }
+  ],
+  "inclusions": [],
+  "exclusions": [],
+  "scope_summary": "Saw cut and demo concrete at 8 locations (approx 175 LF saw cut, 120 SF demo), then return visits to install rebar/epoxy for stairs, pour approx 90 SF concrete to fill plumbing/electrical channels, and pour approx 30 SF to form two sets of 2-step stairs.",
+  "payment_terms": "Invoices to be submitted immediately upon project completion and are due upon receipt.",
+  "includes_materials": true,
+  "includes_labor": true
+}

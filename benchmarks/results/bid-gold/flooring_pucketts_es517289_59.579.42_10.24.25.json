@@ -1,0 +1,118 @@
+{
+  "doc_id": "flooring_pucketts_es517289_59.579.42_10.24.25",
+  "vendor_name": "PUCKETT'S FLOORING COMPANY",
+  "total_amount": 59579.42,
+  "line_items": [
+    {
+      "description": "TAVERNE COLLECTION 9/16 X8 X75 4MM",
+      "quantity": 4036.27,
+      "unit": "SF",
+      "unit_price": 6.84,
+      "total": 27608.09
+    },
+    {
+      "description": "TAVERNE COLLECTION REDUCER 90",
+      "quantity": 1.00,
+      "unit": "PC",
+      "unit_price": 98.57,
+      "total": 98.57
+    },
+    {
+      "description": "TAVERNE COLLECTION T-MOLDING 90",
+      "quantity": 2.00,
+      "unit": "PC",
+      "unit_price": 98.57,
+      "total": 197.14
+    },
+    {
+      "description": "TAVERNE COLLECTION THRESHOLD 90",
+      "quantity": 3.00,
+      "unit": "PC",
+      "unit_price": 98.75,
+      "total": 296.25
+    },
+    {
+      "description": "FLOOR PREP (EA)",
+      "quantity": 1.00,
+      "unit": "EA",
+      "unit_price": 1100.00,
+      "total": 1100.00
+    },
+    {
+      "description": "STAIRCASE RUNNER LABOR",
+      "quantity": 1.00,
+      "unit": "EA",
+      "unit_price": 429.00,
+      "total": 429.00
+    },
+    {
+      "description": "AREA RUG BINDING",
+      "quantity": 40.00,
+      "unit": "LF",
+      "unit_price": 0.00,
+      "total": 0.00
+    },
+    {
+      "description": "BUCKINGHAM 731 BN DISTINGUISHED",
+      "quantity": 18.67,
+      "unit": "SY",
+      "unit_price": 79.78,
+      "total": 1489.49
+    },
+    {
+      "description": "SMART CUSHION 8LB PAD WITH SPILL BARRIER",
+      "quantity": 10.00,
+      "unit": "SY",
+      "unit_price": 6.00,
+      "total": 60.00
+    },
+    {
+      "description": "38X38 TILE 14MM BONDED 1103 MIDNIGHT OIL",
+      "quantity": 220.00,
+      "unit": "SF",
+      "unit_price": 41.10,
+      "total": 9042.00
+    },
+    {
+      "description": "80 SF PER INSTALL RUBBER FLOORING",
+      "quantity": 220.00,
+      "unit": "SF",
+      "unit_price": 2.15,
+      "total": 473.00
+    },
+    {
+      "description": "MAPEI ECO 570",
+      "quantity": 1.00,
+      "unit": "GA",
+      "unit_price": 425.00,
+      "total": 425.00
+    },
+    {
+      "description": "WOOD INSTALL",
+      "quantity": 3633.00,
+      "unit": "SF",
+      "unit_price": 4.30,
+      "total": 15621.90
+    },
+    {
+      "description": "TAVERNE COLL.FLUSH SQUARE STAIR NOSE 90",
+      "quantity": 9.00,
+      "unit": "PC",
+      "unit_price": 142.00,
+      "total": 1278.00
+    },
+    {
+      "description": "WOOD INSTALL(STAIR)",
+      "quantity": 17.00,
+      "unit": "EA",
+      "unit_price": 85.94,
+      "total": 1460.98
+    }
+  ],
+  "inclusions": [],
+  "exclusions": [],
+  "scope_summary": "Supply and install flooring for the Dickmann Residence, including Taverne Collection engineered hardwood with transitions and stair noses, carpet runner (Buckingham), rubber tile (Midnight Oil), rubber flooring, adhesive, and associated labor for wood install and stair installation.",
+  "payment_terms": "3% surcharge applied to all credit card payments to cover processing fees.",
+  "includes_materials": true,
+  "includes_labor": true
+}
