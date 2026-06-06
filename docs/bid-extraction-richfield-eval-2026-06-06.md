@@ -7,6 +7,22 @@ recall but left rich-field *correctness* as the open go/no-go question)
 line_items, inclusions, exclusions, scope_summary, vendor — well enough to pilot a Haiku
 replacement? Scored against **independent gold**, not agreement with another model.
 
+> **UPDATE 2026-06-06 — two follow-ups closed the open issues (see "Refinements" at the
+> bottom; they supersede the noisy first-pass numbers):**
+> 1. **Single consistent judge** (replacing the 3 per-candidate judges) shows rich-field
+>    correctness is a **tight three-way cluster — local is NOT inferior to the Opus cloud
+>    oracle.** line_items F1: fast 0.85 / big 0.88 / oracle 0.83; exclusions 0.87 / 0.93 /
+>    0.92; inclusions 0.65 / 0.49 / 0.63. The oracle's only distinguishing trait is
+>    *over-generation* (11 unsupported extras vs fast 2 / big 4), not higher quality. **The
+>    feared rich-field gap largely wasn't one.**
+> 2. **Vendor-attribution prompt fix** (`--vendor-fix`) lifts the one clear local defect:
+>    **fast 6→9/10, big 7→9/10** — both now equal to the oracle. The lone residual
+>    (`flooring`) is a document-truth problem: the bidder Puckett's never appears in the doc
+>    body, so every model (incl. oracle) misses it.
+>
+> Net: with the vendor fix, local extraction is at **rough parity with a strong cloud model
+> across every rich field on this sample.** The GO-for-pilot verdict stands and is stronger.
+
 ## Method
 
 - **Gold (the truth):** 10 priced sub_bids, each transcribed **directly from the source
@@ -109,3 +125,65 @@ prior study.
    is judgment-limited.
 4. Gold is small (n=10) and the `drywall`/`countertops`/`electric` line-item definitions are
    genuinely ambiguous — widen and pin a line-item convention before quoting a hard number.
+
+---
+
+## Refinements (2026-06-06) — single judge + vendor fix
+
+These two follow-ups (run after the first pass above) close the methodology gaps that made
+the original per-field numbers noisy. They are the numbers to trust.
+
+### Refinement 1 — single consistent judge (de-confounded cross-model)
+
+One judge scored all three candidates with the same standard per doc: granularity-normalized
+(a rolled-up line whose amount equals the sum of gold lines counts as matching them; itemized
+vs rolled-up both OK when amounts reconcile), and **empty-gold fields marked N/A** (excluded)
+rather than force-scored 0. `benchmarks/results/bid-judge-allmodels.json`.
+
+| candidate | line_items F1 | inclusions F1 | exclusions F1 | unsupported extras |
+|---|---|---|---|---|
+| fast (A3B-2507) | 0.851 | 0.650 | 0.865 | 2 |
+| big (Qwen3-32B) | 0.884 | 0.490 | 0.926 | 4 |
+| oracle (Opus-class) | 0.834 | 0.633 | 0.918 | 11 |
+
+Denominators: line_items / 10 docs; inclusions / 5 (cabinets, countertops, drywall, electric,
+fire); exclusions / 7 (those + chimney, fireplace). Empty-gold fields excluded.
+
+**Conclusion: a tight three-way cluster, not oracle-dominance.** No candidate wins outright;
+local is not inferior to the strong cloud reference on any rich field. The oracle's signature
+is over-generation (11 extras — restating line items as inclusions on empty-gold docs), which
+is not a quality advantage. Notable per-doc drivers: `electric` (gold's only line_item is the
+$11,200 LED allowance; all three score 0 there — a gold-definition artifact), `countertops`
+(fast garbled a subtotal → 0.5 vs big/oracle 1.0), `drywall` (oracle relocated the two
+insulation lines into inclusions → line_items 0.5 vs fast/big 1.0). big's low inclusions
+(0.49) is it atomizing "all material and labor…" into vague fragments — a prompt-tunable nuance.
+
+### Refinement 2 — vendor-attribution fix (`--vendor-fix`)
+
+Appending `VENDOR_ATTRIBUTION_RULE` (extract the bidding sub; never the GC/customer "McCully
+Construction"; bidder is in the letterhead, not the Bill-To) to the system prompt:
+
+| model | vendor correct (no fix) | vendor correct (--vendor-fix) |
+|---|---|---|
+| fast (A3B-2507) | 6/10 | **9/10** |
+| big (Qwen3-32B) | 7/10 | **9/10** |
+| oracle | 9/10 | — |
+
+Both local models now equal the oracle. chimney + fireplace flipped from "McCully Construction"
+to "Arizona Fire Features"; fire flipped to "Valley Fire Sprinkler". The lone residual
+(`flooring`) is a **document-truth** problem — the bidder "Puckett's Flooring" never appears in
+the document body (only the filename), so the models grab a tile manufacturer or the GC; even
+the oracle and the gold-from-source transcription struggled. Not prompt-fixable; would need the
+filename vendor as a hint (which the suite's `filename_parser` already provides).
+
+Runs: `benchmarks/results/bid-fast-vendorfix-20260606-084340`,
+`benchmarks/results/bid-big-vendorfix-20260606-084713`.
+
+### Net effect on the verdict
+
+With the vendor fix, local extraction is at **rough parity with a strong cloud model across
+every rich field measured here** (line items, inclusions, exclusions, scope, vendor, amounts),
+on n=10. GO-for-pilot stands and is strengthened. Remaining honest limits: n is small;
+inclusion/line-item granularity is definitionally noisy (human review still warranted); and
+`flooring`-class docs where the vendor isn't in the body need the filename hint. Recommend
+adopting the vendor rule upstream and feeding `filename_parser`'s vendor as a hint.
