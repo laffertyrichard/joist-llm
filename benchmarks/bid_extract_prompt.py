@@ -10,6 +10,14 @@ PROVENANCE (do not edit the copied bodies; re-sync if the suite changes):
   - ensure_trade_allocations       <- llm_extraction.py:_ensure_trade_allocations
   - try_parse_json                 <- claude_client.py:_try_parse_json
 tests/test_bid_extract_prompt.py asserts these still match the suite source.
+
+ONE INTENTIONAL DIVERGENCE (discovered during the live benchmark): in
+ensure_trade_allocations, two amount-arithmetic spots use `(x.get("amount") or 0)`
+instead of the suite's `x.get("amount", 0)`. The suite form returns None (not the
+default) when a model emits `"amount": null`, then crashes the sort/sum. Local
+models trigger this; the suite would too. Flagged as a findings follow-up (upstream
+fix recommended). The prompt/examples — what actually drives model behavior — remain
+byte-identical.
 """
 
 from __future__ import annotations
@@ -510,11 +518,15 @@ def ensure_trade_allocations(parsed: Dict[str, Any]) -> Dict[str, Any]:
             allocations = [{"trade": trade, "amount": total}]
 
     # Sort by amount descending (highest-cost trade first)
-    allocations.sort(key=lambda x: x.get("amount", 0), reverse=True)
+    # DIVERGENCE FROM SUITE (intentional): `or 0` guards a present-but-None amount.
+    # The suite source uses `x.get("amount", 0)`, which returns None (not the default)
+    # when a model emits "amount": null and then crashes on the int/None compare+sum.
+    # Local models trigger this; the suite would too. See findings follow-up.
+    allocations.sort(key=lambda x: x.get("amount") or 0, reverse=True)
     parsed["trade_allocations"] = allocations
 
     # Flag mismatch between allocations sum and total (don't auto-rebalance)
-    alloc_sum = sum(a.get("amount", 0) for a in allocations)
+    alloc_sum = sum((a.get("amount") or 0) for a in allocations)
     if total and abs(alloc_sum - total) > 1.0:
         parsed["_allocation_mismatch"] = {
             "total_amount": total,

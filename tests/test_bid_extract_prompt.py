@@ -32,6 +32,19 @@ def test_parse_and_postprocess_handles_garbage():
     assert parse_and_postprocess("not json at all") is None
 
 
+def test_postprocess_survives_null_allocation_amount():
+    """A model emitting `"amount": null` in trade_allocations must not crash
+    postprocess (the suite source does; our copy guards it with `or 0`)."""
+    raw = (
+        '{"trade": "cabinets", "total_amount": 1000.0, '
+        '"trade_allocations": [{"trade": "cabinets", "amount": null}], '
+        '"line_items": []}'
+    )
+    out = parse_and_postprocess(raw)  # must not raise
+    assert out is not None
+    assert out["trade_allocations"][0]["trade"] == "cabinets"
+
+
 @pytest.mark.skipif(not SUITE.exists(), reason="suite repo not present")
 def test_system_prompt_matches_suite_source():
     src = (SUITE / "shared-libraries/utilities/llm_extraction_prompts.py").read_text()

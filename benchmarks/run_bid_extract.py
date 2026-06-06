@@ -45,16 +45,24 @@ def list_doc_ids(md_dir: Path) -> list[str]:
 
 def build_doc_record(doc_id: str, *, raw: str, finish_reason: str | None,
                     wall_s: float, reference: dict | None = None) -> dict:
-    parsed = parse_and_postprocess(raw)
+    try:
+        parsed = parse_and_postprocess(raw)
+        postprocess_error = ""
+    except Exception as e:  # noqa: BLE001 — malformed model output must escalate, not crash
+        parsed = None
+        postprocess_error = f"postprocess {type(e).__name__}: {e}"
     gate = evaluate_gate(parsed, raw, finish_reason=finish_reason)
     truth = parse_filename_truth(doc_id + ".pdf")
+    reasons = list(gate.reasons)
+    if postprocess_error:
+        reasons.append(postprocess_error)
     rec = {
         "doc_id": doc_id,
         "parsed": parsed,
         "finish_reason": finish_reason,
         "wall_s": wall_s,
         "gate_passed": gate.passed,
-        "gate_reasons": gate.reasons,
+        "gate_reasons": reasons,
         "truth": score_against_truth(parsed or {}, truth),
     }
     if reference is not None:
