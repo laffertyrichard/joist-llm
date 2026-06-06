@@ -589,14 +589,35 @@ def try_parse_json(raw: str, tag_name: str) -> Optional[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
+# Proposed prompt improvement (NOT part of the copied suite contract). The
+# rich-field eval (docs/bid-extraction-richfield-eval-2026-06-06.md) found local
+# models attribute vendor_name to the GC/customer ("McCully Construction") instead
+# of the bidding sub. This rule is appended to the system prompt when enabled, and
+# is a candidate fix to upstream once validated.
+# ---------------------------------------------------------------------------
+
+VENDOR_ATTRIBUTION_RULE = (
+    "\n\nVENDOR ATTRIBUTION (critical): `vendor_name` is the SUBCONTRACTOR/company that "
+    "ISSUED this bid — the party quoting the work. It is NEVER the general contractor or "
+    "the customer the bid is addressed to. In these documents the GC/customer is "
+    "\"McCully Construction\" and the project is the \"Dickmann\"/\"Dickman\" residence — "
+    "never return those as vendor_name. The bidder is in the letterhead/logo/header / "
+    "\"From\" / \"Remit to\", NOT the \"Bill To\"/\"Sold To\"/\"Customer\"/\"Attn\" field. "
+    "If the only company present is the GC/customer, return null rather than the GC."
+)
+
+
+# ---------------------------------------------------------------------------
 # Wrappers: message assembly + parse+postprocess
 # ---------------------------------------------------------------------------
 
 
-def build_messages(document_text, vendor_hint=None, project_hint=None):
+def build_messages(document_text, vendor_hint=None, project_hint=None, extra_system=None):
     """Return (system_prompt, messages): the few-shot user/assistant pairs from
     BID_EXTRACTION_EXAMPLES followed by the actual extraction request. Mirrors
-    BidExtractionService.extract_from_text message assembly exactly."""
+    BidExtractionService.extract_from_text message assembly exactly. `extra_system`,
+    when given, is appended to the system prompt (e.g. VENDOR_ATTRIBUTION_RULE) — the
+    copied BID_EXTRACTION_SYSTEM_PROMPT itself is left verbatim."""
     cleaned = truncate_terms_and_conditions(document_text)
     user_prompt = build_extraction_prompt(cleaned, vendor_hint, project_hint)
     messages: list[dict] = []
@@ -604,7 +625,8 @@ def build_messages(document_text, vendor_hint=None, project_hint=None):
         messages.append({"role": "user", "content": ex["input"]})
         messages.append({"role": "assistant", "content": json.dumps(ex["output"])})
     messages.append({"role": "user", "content": user_prompt})
-    return BID_EXTRACTION_SYSTEM_PROMPT, messages
+    system = BID_EXTRACTION_SYSTEM_PROMPT + (extra_system or "")
+    return system, messages
 
 
 def parse_and_postprocess(raw):

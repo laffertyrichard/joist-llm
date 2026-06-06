@@ -32,6 +32,18 @@ def test_parse_and_postprocess_handles_garbage():
     assert parse_and_postprocess("not json at all") is None
 
 
+def test_extra_system_appends_without_mutating_contract():
+    from benchmarks.bid_extract_prompt import VENDOR_ATTRIBUTION_RULE
+
+    base_system, _ = build_messages("Total $1.00 cabinets")
+    aug_system, _ = build_messages("Total $1.00 cabinets", extra_system=VENDOR_ATTRIBUTION_RULE)
+    assert aug_system == base_system + VENDOR_ATTRIBUTION_RULE
+    assert "SUBCONTRACTOR" in aug_system
+    assert "McCully" in aug_system
+    # the copied contract itself does NOT contain the augmentation
+    assert "SUBCONTRACTOR" not in base_system
+
+
 def test_postprocess_survives_null_allocation_amount():
     """A model emitting `"amount": null` in trade_allocations must not crash
     postprocess (the suite source does; our copy guards it with `or 0`)."""

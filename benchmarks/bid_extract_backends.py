@@ -25,8 +25,9 @@ def build_openai_payload(
     project_hint=None,
     max_tokens=4096,
     chat_template_kwargs=None,
+    extra_system=None,
 ) -> dict:
-    system, messages = build_messages(document_text, vendor_hint, project_hint)
+    system, messages = build_messages(document_text, vendor_hint, project_hint, extra_system)
     payload = {
         "model": model,
         "temperature": TEMPERATURE,
@@ -65,6 +66,7 @@ def extract_bid_mlx(
     max_tokens=4096,
     timeout_s=300,
     chat_template_kwargs=None,
+    extra_system=None,
 ) -> dict:
     """Call the local OpenAI-compatible MLX server. Returns
     {raw, finish_reason, wall_s, error}."""
@@ -75,6 +77,7 @@ def extract_bid_mlx(
         project_hint=project_hint,
         max_tokens=max_tokens,
         chat_template_kwargs=chat_template_kwargs,
+        extra_system=extra_system,
     )
     start = time.perf_counter()
     try:

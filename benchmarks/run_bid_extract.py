@@ -30,7 +30,10 @@ from benchmarks.bid_extract_backends import (  # noqa: E402
     session_request_dict,
 )
 from benchmarks.bid_extract_gate import evaluate_gate  # noqa: E402
-from benchmarks.bid_extract_prompt import parse_and_postprocess  # noqa: E402
+from benchmarks.bid_extract_prompt import (  # noqa: E402
+    VENDOR_ATTRIBUTION_RULE,
+    parse_and_postprocess,
+)
 from benchmarks.bid_extract_scorer import (  # noqa: E402
     score_against_reference,
     score_against_truth,
@@ -75,7 +78,7 @@ def _save(path: Path, obj) -> None:
 
 
 def run_mlx(md_dir: Path, model: str, base_url: str, label: str,
-            chat_template_kwargs: dict | None = None) -> Path:
+            chat_template_kwargs: dict | None = None, extra_system: str | None = None) -> Path:
     RESULTS_DIR.mkdir(exist_ok=True)
     ts = datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir = RESULTS_DIR / f"bid-{label}-{ts}"
@@ -84,7 +87,7 @@ def run_mlx(md_dir: Path, model: str, base_url: str, label: str,
     for doc_id in list_doc_ids(md_dir):
         text = (md_dir / f"{doc_id}.md").read_text(errors="ignore")
         res = extract_bid_mlx(text, model=model, base_url=base_url,
-                              chat_template_kwargs=chat_template_kwargs)
+                              chat_template_kwargs=chat_template_kwargs, extra_system=extra_system)
         rec = build_doc_record(doc_id, raw=res["raw"],
                                finish_reason=res["finish_reason"], wall_s=res["wall_s"])
         rec["error"] = res["error"]
@@ -171,6 +174,11 @@ def main() -> int:
         action="store_true",
         help="pass chat_template_kwargs={enable_thinking: False} (Qwen3 dense models)",
     )
+    ap.add_argument(
+        "--vendor-fix",
+        action="store_true",
+        help="append VENDOR_ATTRIBUTION_RULE to the system prompt (proposed prompt fix)",
+    )
     args = ap.parse_args()
 
     if args.emit_requests:
@@ -185,7 +193,9 @@ def main() -> int:
     if args.backend == "mlx":
         label = args.label or f"{Path(args.model).name}-{args.input}"
         ctk = {"enable_thinking": False} if args.no_think else None
-        run_mlx(Path(args.md_dir), args.model, args.base_url, label, chat_template_kwargs=ctk)
+        extra = VENDOR_ATTRIBUTION_RULE if args.vendor_fix else None
+        run_mlx(Path(args.md_dir), args.model, args.base_url, label,
+                chat_template_kwargs=ctk, extra_system=extra)
         return 0
     ap.error("nothing to do — pass --backend, --emit-requests, or --ingest-session")
     return 2
