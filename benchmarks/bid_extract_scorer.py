@@ -39,7 +39,7 @@ def _list_f1(a: list, b: list) -> float:
 # sub_bids corpus; extend as new tokens appear.
 _TRADE_TOKEN_TO_VOCAB = {
     "castconcrete": {"concrete"},
-    "ceiling": {"drywall", "framing", "specialty"},
+    "ceiling": {"drywall", "framing", "specialty", "roofing"},  # metal fascia spans these
     "chimney": {"masonry", "specialty"},
     "demo": {"demolition"},
     "demojunk": {"demolition"},
