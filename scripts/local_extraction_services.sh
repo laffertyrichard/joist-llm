@@ -9,7 +9,11 @@ OLMOCR_PORT="${OLMOCR_PORT:-7200}"
 LLM_PORT="${LLM_PORT:-7100}"
 LLM_MODEL="${LOCAL_LLM_MODEL:-mlx-community/Qwen3-30B-A3B-Instruct-2507-4bit}"
 MLX_LM_PY="${HOME}/.local/share/uv/tools/mlx-lm/bin/python"
-SIDECAR_PY="${MLX_VLM_PYTHON:-${HOME}/.local/share/uv/tools/mlx-vlm/bin/python}"
+# The sidecar host process needs the OCR render + web deps (pypdfium2, PIL, fastapi,
+# uvicorn) and the editable joist_llm install — i.e. the MAIN repo env, NOT the mlx-vlm
+# tool env (which lacks pypdfium2). transcribe_doc spawns the mlx-vlm vision worker as a
+# subprocess (via MLX_VLM_PYTHON) on its own, so the host process doesn't import mlx-vlm.
+SIDECAR_PY="${SIDECAR_PY:-python3}"
 LOG_DIR="${HOME}/.local/state/joist-local"; mkdir -p "$LOG_DIR"
 
 echo "starting olmOCR sidecar on :${OLMOCR_PORT}"
