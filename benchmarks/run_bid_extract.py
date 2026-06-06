@@ -122,6 +122,33 @@ def ingest_session(session_dir: Path) -> Path:
     return session_dir
 
 
+_AGREE_F1 = (
+    "line_items_f1",
+    "inclusions_f1",
+    "exclusions_f1",
+    "vendor_name_sim",
+    "scope_summary_sim",
+)
+_AGREE_BOOL = ("includes_materials_match", "includes_labor_match")
+
+
+def score_agreement(run_dir: Path, ref_dir: Path) -> dict:
+    """Rich-field agreement of a local run vs a reference run (the cloud oracle), over the
+    fields with no filename truth: line_items/inclusions/exclusions/scope/vendor/booleans.
+    These are exactly the fields that justify an LLM (vs the filename-derivable trade+amount).
+    A post-hoc re-score over saved `parsed` outputs — no model calls."""
+    run = {r["doc_id"]: r for r in json.loads((run_dir / "_results.json").read_text())["records"]}
+    ref = {r["doc_id"]: r for r in json.loads((ref_dir / "_results.json").read_text())["records"]}
+    ids = sorted(set(run) & set(ref))
+    rows = [score_against_reference(run[d]["parsed"] or {}, ref[d]["parsed"] or {}) for d in ids]
+    out = {f: round(sum(r[f] for r in rows) / len(rows), 3) for f in _AGREE_F1} if rows else {}
+    for b in _AGREE_BOOL:
+        out[b] = sum(1 for r in rows if r[b])
+    out["n"] = len(ids)
+    print(f"agreement {run_dir.name} vs {ref_dir.name} (n={len(ids)}): {out}")
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--backend", choices=["mlx"])
@@ -134,6 +161,12 @@ def main() -> int:
     ap.add_argument("--ingest-session")
     ap.add_argument("--out")
     ap.add_argument(
+        "--agreement",
+        nargs=2,
+        metavar=("RUN_DIR", "REF_DIR"),
+        help="rich-field agreement of a local run vs a reference (oracle) run",
+    )
+    ap.add_argument(
         "--no-think",
         action="store_true",
         help="pass chat_template_kwargs={enable_thinking: False} (Qwen3 dense models)",
@@ -145,6 +178,9 @@ def main() -> int:
         return 0
     if args.ingest_session:
         ingest_session(Path(args.ingest_session))
+        return 0
+    if args.agreement:
+        score_agreement(Path(args.agreement[0]), Path(args.agreement[1]))
         return 0
     if args.backend == "mlx":
         label = args.label or f"{Path(args.model).name}-{args.input}"
