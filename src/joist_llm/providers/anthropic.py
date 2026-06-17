@@ -24,6 +24,7 @@ class AnthropicProvider:
         model: str,
         temperature: float = 0.7,
         json_mode: bool = False,
+        max_tokens: int | None = None,
     ) -> CompletionResult:
         # Anthropic separates system messages from the messages list
         system_text = ""
@@ -36,7 +37,7 @@ class AnthropicProvider:
 
         kwargs: dict = {
             "model": model,
-            "max_tokens": 4096,
+            "max_tokens": max_tokens or 4096,
             "messages": chat_messages,
             "temperature": temperature,
         }
@@ -58,6 +59,7 @@ class AnthropicProvider:
         messages: list[ChatMessage],
         model: str,
         temperature: float = 0.7,
+        max_tokens: int | None = None,
     ) -> AsyncIterator[str]:
         system_text = ""
         chat_messages = []
@@ -69,7 +71,7 @@ class AnthropicProvider:
 
         kwargs: dict = {
             "model": model,
-            "max_tokens": 4096,
+            "max_tokens": max_tokens or 4096,
             "messages": chat_messages,
             "temperature": temperature,
         }

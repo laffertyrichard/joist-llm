@@ -24,6 +24,7 @@ class OllamaProvider:
         model: str,
         temperature: float = 0.7,
         json_mode: bool = False,
+        max_tokens: int | None = None,
     ) -> CompletionResult:
         kwargs: dict = {
             "model": model,
@@ -32,6 +33,8 @@ class OllamaProvider:
         }
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
+        if max_tokens is not None:
+            kwargs["max_tokens"] = max_tokens
 
         resp = await self._client.chat.completions.create(**kwargs)
         choice = resp.choices[0]
@@ -52,12 +55,14 @@ class OllamaProvider:
         messages: list[ChatMessage],
         model: str,
         temperature: float = 0.7,
+        max_tokens: int | None = None,
     ) -> AsyncIterator[str]:
         resp = await self._client.chat.completions.create(
             model=model,
             messages=[m.model_dump() for m in messages],
             temperature=temperature,
             stream=True,
+            **({"max_tokens": max_tokens} if max_tokens is not None else {}),
         )
         async for chunk in resp:
             if chunk.choices and chunk.choices[0].delta.content:

@@ -37,6 +37,7 @@ async def handle_query(
         model=model,
         temperature=0.1,
         json_mode=True,
+        max_tokens=model_router.settings.max_output_tokens,
     )
 
     try:

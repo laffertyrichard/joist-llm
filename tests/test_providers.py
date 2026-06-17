@@ -123,3 +123,30 @@ async def test_stream_forwards_extra_body():
         "chat_template_kwargs": {"enable_thinking": False}
     }
     assert fake.chat.completions.kwargs["stream"] is True
+
+
+async def test_complete_forwards_max_tokens():
+    p = OpenAIProvider(base_url="http://x/v1")
+    fake = _FakeClient()
+    p._client = fake  # bypass real network client
+    await p.complete([ChatMessage(role="user", content="hi")], model="qwen", max_tokens=8192)
+    assert fake.chat.completions.kwargs["max_tokens"] == 8192
+
+
+async def test_complete_omits_max_tokens_when_none():
+    p = OpenAIProvider(base_url="http://x/v1")
+    fake = _FakeClient()
+    p._client = fake
+    await p.complete([ChatMessage(role="user", content="hi")], model="qwen")
+    assert "max_tokens" not in fake.chat.completions.kwargs
+
+
+async def test_stream_forwards_max_tokens():
+    p = OpenAIProvider(base_url="http://x/v1")
+    fake = _FakeStreamClient()
+    p._client = fake
+    async for _ in p.stream(
+        [ChatMessage(role="user", content="hi")], model="qwen", max_tokens=4096
+    ):
+        pass
+    assert fake.chat.completions.kwargs["max_tokens"] == 4096
