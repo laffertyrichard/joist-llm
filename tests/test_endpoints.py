@@ -24,9 +24,11 @@ class _RecordingProvider:
 
     def __init__(self):
         self.last_prompt = ""
+        self.last_max_tokens = "unset"
 
-    async def complete(self, messages, model, temperature=0.7, json_mode=False):
+    async def complete(self, messages, model, temperature=0.7, json_mode=False, max_tokens=None):
         self.last_prompt = messages[0].content
+        self.last_max_tokens = max_tokens
         return CompletionResult(content='{"answer": "ok"}', model=model)
 
     async def stream(self, messages, model, temperature=0.7):  # pragma: no cover
@@ -54,6 +56,20 @@ async def test_query_injects_retrieved_context_and_sources(tmp_path):
     assert "structural steel joist deflection" in provider.last_prompt  # context reached prompt
     assert resp.grounded is True
     assert resp.sources and resp.sources[0]["project"] == "p"
+
+
+async def test_query_passes_configured_max_tokens(tmp_path):
+    # Regression: without an output cap, mlx_lm.server defaults to ~512 tokens and
+    # truncates /query's structured JSON answer mid-string (HTTP 422).
+    retriever = Retriever(_query_db(tmp_path), StubEmbedder(), top_k=1)
+    provider = _RecordingProvider()
+    await handle_query(
+        QueryRequest(question="joist deflection limits"),
+        provider,
+        ModelRouter(Settings(max_output_tokens=4096)),
+        retriever,
+    )
+    assert provider.last_max_tokens == 4096
 
 
 async def test_query_missing_index_returns_503(tmp_path):

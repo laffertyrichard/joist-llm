@@ -14,6 +14,7 @@ class LLMProvider(Protocol):
         model: str,
         temperature: float = 0.7,
         json_mode: bool = False,
+        max_tokens: int | None = None,
     ) -> CompletionResult: ...
 
     async def stream(
@@ -21,4 +22,5 @@ class LLMProvider(Protocol):
         messages: list[ChatMessage],
         model: str,
         temperature: float = 0.7,
+        max_tokens: int | None = None,
     ) -> AsyncIterator[str]: ...

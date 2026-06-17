@@ -39,6 +39,9 @@ class Settings(BaseSettings):
     # Inference defaults
     default_temperature: float = 0.1
     chat_temperature: float = 0.3
+    # Output cap forwarded to the provider. MLX (mlx_lm.server) defaults to ~512
+    # tokens, which truncates structured /query JSON mid-string; set a real ceiling.
+    max_output_tokens: int = 8192
 
     # Server
     host: str = "0.0.0.0"

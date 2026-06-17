@@ -29,6 +29,7 @@ class OpenAIProvider:
         model: str,
         temperature: float = 0.7,
         json_mode: bool = False,
+        max_tokens: int | None = None,
     ) -> CompletionResult:
         kwargs: dict = {
             "model": model,
@@ -37,6 +38,8 @@ class OpenAIProvider:
         }
         if json_mode:
             kwargs["response_format"] = {"type": "json_object"}
+        if max_tokens is not None:
+            kwargs["max_tokens"] = max_tokens
         if self.extra_body:
             kwargs["extra_body"] = self.extra_body
 
@@ -59,12 +62,14 @@ class OpenAIProvider:
         messages: list[ChatMessage],
         model: str,
         temperature: float = 0.7,
+        max_tokens: int | None = None,
     ) -> AsyncIterator[str]:
         resp = await self._client.chat.completions.create(
             model=model,
             messages=[m.model_dump() for m in messages],
             temperature=temperature,
             stream=True,
+            **({"max_tokens": max_tokens} if max_tokens is not None else {}),
             **({"extra_body": self.extra_body} if self.extra_body else {}),
         )
         async for chunk in resp:
