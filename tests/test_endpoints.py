@@ -204,13 +204,16 @@ async def test_transform_converts_text_to_json(client):
 class _RecordingChatProvider:
     def __init__(self):
         self.system = ""
+        self.last_max_tokens = "unset"
 
-    async def complete(self, messages, model, temperature=0.7, json_mode=False):
+    async def complete(self, messages, model, temperature=0.7, json_mode=False, max_tokens=None):
         self.system = next((m.content for m in messages if m.role == "system"), "")
+        self.last_max_tokens = max_tokens
         return CompletionResult(content="answer", model=model)
 
-    async def stream(self, messages, model, temperature=0.7):
+    async def stream(self, messages, model, temperature=0.7, max_tokens=None):
         self.system = next((m.content for m in messages if m.role == "system"), "")
+        self.last_max_tokens = max_tokens
         yield "answer"
 
 
@@ -228,6 +231,33 @@ async def test_chat_injects_retrieved_context_into_system_prompt(tmp_path):
     )
     assert "structural steel joist deflection" in provider.system  # grounding reached system msg
     assert result.grounded is True and result.sources
+
+
+async def test_chat_passes_configured_max_tokens_non_streaming(tmp_path):
+    retriever = Retriever(_query_db(tmp_path), StubEmbedder(), top_k=1)
+    provider = _RecordingChatProvider()
+    await handle_chat(
+        ChatRequest(messages=[{"role": "user", "content": "hi"}], stream=False),
+        provider,
+        ModelRouter(Settings(max_output_tokens=4096)),
+        retriever,
+    )
+    assert provider.last_max_tokens == 4096
+
+
+async def test_chat_passes_configured_max_tokens_streaming(tmp_path):
+    retriever = Retriever(_query_db(tmp_path), StubEmbedder(), top_k=1)
+    provider = _RecordingChatProvider()
+    response = await handle_chat(
+        ChatRequest(messages=[{"role": "user", "content": "hi"}], stream=True),
+        provider,
+        ModelRouter(Settings(max_output_tokens=4096)),
+        retriever,
+    )
+    # drain the stream so the generator actually calls provider.stream(...)
+    async for _ in response.body_iterator:
+        pass
+    assert provider.last_max_tokens == 4096
 
 
 async def test_chat_streaming_emits_token_then_sources_then_done(tmp_path):

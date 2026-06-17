@@ -30,8 +30,11 @@ async def _stream_events(
     temperature: float,
     sources: list[dict],
     grounded: bool,
+    max_tokens: int | None,
 ) -> AsyncGenerator[str, None]:
-    async for token in provider.stream(messages=messages, model=model, temperature=temperature):
+    async for token in provider.stream(
+        messages=messages, model=model, temperature=temperature, max_tokens=max_tokens
+    ):
         yield f"data: {json.dumps({'token': token})}\n\n"
     yield f"data: {json.dumps({'sources': sources, 'grounded': grounded})}\n\n"
     yield "data: [DONE]\n\n"
@@ -59,10 +62,13 @@ async def handle_chat(
     messages = [m for m in request.messages if m.role != "system"]
     messages.insert(0, ChatMessage(role="system", content=_grounded_system_prompt(ctx)))
 
+    max_tokens = model_router.settings.max_output_tokens
+
     if request.stream:
         return StreamingResponse(
             _stream_events(
-                provider, messages, model, request.temperature, ctx.sources, ctx.grounded
+                provider, messages, model, request.temperature, ctx.sources, ctx.grounded,
+                max_tokens,
             ),
             media_type="text/event-stream",
             headers={
@@ -73,7 +79,7 @@ async def handle_chat(
         )
 
     result = await provider.complete(
-        messages=messages, model=model, temperature=request.temperature
+        messages=messages, model=model, temperature=request.temperature, max_tokens=max_tokens
     )
     result.sources = ctx.sources
     result.grounded = ctx.grounded
