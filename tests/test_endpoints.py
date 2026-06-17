@@ -10,12 +10,20 @@ from httpx import ASGITransport, AsyncClient
 
 from joist_llm.config import Settings
 from joist_llm.endpoints.chat import handle_chat
+from joist_llm.endpoints.parse import handle_parse
 from joist_llm.endpoints.query import handle_query
+from joist_llm.endpoints.transform import handle_transform
 from joist_llm.main import app
 from joist_llm.rag.index import build_index
 from joist_llm.rag.service import Retriever
 from joist_llm.routing import ModelRouter
-from joist_llm.schemas import ChatRequest, CompletionResult, QueryRequest
+from joist_llm.schemas import (
+    ChatRequest,
+    CompletionResult,
+    ParseRequest,
+    QueryRequest,
+    TransformRequest,
+)
 from tests.rag.stubs import StubEmbedder
 
 
@@ -68,6 +76,27 @@ async def test_query_passes_configured_max_tokens(tmp_path):
         provider,
         ModelRouter(Settings(max_output_tokens=4096)),
         retriever,
+    )
+    assert provider.last_max_tokens == 4096
+
+
+async def test_parse_passes_configured_max_tokens():
+    # Same MLX truncation risk as /query: structured JSON output must not be capped at ~512.
+    provider = _RecordingProvider()
+    await handle_parse(
+        ParseRequest(text="some invoice text"),
+        provider,
+        ModelRouter(Settings(max_output_tokens=4096)),
+    )
+    assert provider.last_max_tokens == 4096
+
+
+async def test_transform_passes_configured_max_tokens():
+    provider = _RecordingProvider()
+    await handle_transform(
+        TransformRequest(text="raw", target_schema={"type": "object"}),
+        provider,
+        ModelRouter(Settings(max_output_tokens=4096)),
     )
     assert provider.last_max_tokens == 4096
 
