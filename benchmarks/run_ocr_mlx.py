@@ -24,7 +24,9 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from benchmarks.build_ocr_eval_set import _stratified  # noqa: E402  (intra-feature reuse)
+# NOTE: _stratified is imported lazily inside main() — it pulls benchmarks.build_ocr_eval_set
+# -> joist_llm.rag, which we must NOT drag into transcribe_doc's import path (the olmOCR
+# sidecar imports transcribe_doc in a leaner env). See scripts/olmocr_sidecar.py.
 from benchmarks.ocr_render import render_pdf_to_pngs  # noqa: E402
 from benchmarks.ocr_scorer import fact_f1, markdown_similarity  # noqa: E402
 from benchmarks.run_benchmarks import RESULTS_DIR, load_prompt  # noqa: E402
@@ -458,6 +460,8 @@ def main() -> int:
 
     total = len(docs)
     if args.max_docs is not None and len(docs) > args.max_docs:
+        from benchmarks.build_ocr_eval_set import _stratified  # lazy: pulls joist_llm.rag
+
         capped = _stratified(docs, args.max_docs)  # folder-balanced, deterministic
         by_folder: dict[str, int] = {}
         for d in capped:
