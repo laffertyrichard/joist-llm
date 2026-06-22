@@ -3,17 +3,19 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.responses import StreamingResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, StreamingResponse
 
+from joist_llm.anthropic_facade import AnthropicMessagesRequest, AnthropicMessagesResponse
 from joist_llm.config import Settings
 from joist_llm.endpoints.chat import handle_chat
+from joist_llm.endpoints.anthropic_messages import handle_anthropic_messages
 from joist_llm.endpoints.parse import handle_parse
 from joist_llm.endpoints.query import handle_query
 from joist_llm.endpoints.transform import handle_transform
 from joist_llm.providers.base import LLMProvider
 from joist_llm.rag.embed import SentenceTransformerEmbedder
-from joist_llm.rag.service import Retriever
+from joist_llm.rag.service import IndexUnavailableError, Retriever
 from joist_llm.routing import ModelRouter, build_provider
 from joist_llm.schemas import (
     ChatRequest,
@@ -27,6 +29,14 @@ from joist_llm.schemas import (
 )
 
 app = FastAPI(title="Joist LLM Service", version="0.1.0")
+
+
+@app.exception_handler(IndexUnavailableError)
+async def index_unavailable_handler(_request: Request, exc: IndexUnavailableError) -> JSONResponse:
+    return JSONResponse(
+        status_code=503,
+        content={"detail": f"RAG index unavailable: {exc}"},
+    )
 
 
 @lru_cache
@@ -67,6 +77,11 @@ async def query(request: QueryRequest) -> QueryResponse:
 @app.post("/chat", response_model=None)
 async def chat(request: ChatRequest) -> CompletionResult | StreamingResponse:
     return await handle_chat(request, get_provider(), get_router(), get_retriever())
+
+
+@app.post("/v1/messages", response_model=AnthropicMessagesResponse)
+async def anthropic_messages(request: AnthropicMessagesRequest) -> AnthropicMessagesResponse:
+    return await handle_anthropic_messages(request, get_provider(), get_router(), get_retriever())
 
 
 @app.post("/transform", response_model=TransformResponse)

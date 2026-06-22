@@ -15,7 +15,7 @@ from joist_llm.endpoints.query import handle_query
 from joist_llm.endpoints.transform import handle_transform
 from joist_llm.main import app
 from joist_llm.rag.index import build_index
-from joist_llm.rag.service import Retriever
+from joist_llm.rag.service import IndexUnavailableError, RetrievedContext, Retriever
 from joist_llm.routing import ModelRouter
 from joist_llm.schemas import (
     ChatRequest,
@@ -101,16 +101,15 @@ async def test_transform_passes_configured_max_tokens():
     assert provider.last_max_tokens == 4096
 
 
-async def test_query_missing_index_returns_503(tmp_path):
+async def test_query_missing_index_raises_index_unavailable(tmp_path):
     retriever = Retriever(tmp_path / "absent.db", StubEmbedder())
-    with pytest.raises(HTTPException) as ei:
+    with pytest.raises(IndexUnavailableError):
         await handle_query(
             QueryRequest(question="x"),
             _RecordingProvider(),
             ModelRouter(Settings()),
             retriever,
         )
-    assert ei.value.status_code == 503
 
 
 @pytest.fixture
@@ -233,6 +232,37 @@ async def test_chat_injects_retrieved_context_into_system_prompt(tmp_path):
     assert result.grounded is True and result.sources
 
 
+class _QueryRecordingRetriever:
+    def __init__(self):
+        self.query = ""
+
+    def retrieve_context(self, question: str):
+        self.query = question
+        return RetrievedContext("", [], False)
+
+
+async def test_chat_retrieval_query_includes_bounded_history():
+    retriever = _QueryRecordingRetriever()
+    await handle_chat(
+        ChatRequest(
+            messages=[
+                {"role": "user", "content": "We are reviewing a kitchen remodel."},
+                {"role": "assistant", "content": "I found prior bid notes."},
+                {"role": "user", "content": "What did we usually pay for that?"},
+            ],
+            stream=False,
+        ),
+        _RecordingChatProvider(),
+        ModelRouter(Settings()),
+        retriever,
+    )
+
+    assert "kitchen remodel" in retriever.query
+    assert "What did we usually pay for that?" in retriever.query
+    assert "user:" in retriever.query
+    assert len(retriever.query) < 1000
+
+
 async def test_chat_passes_configured_max_tokens_non_streaming(tmp_path):
     retriever = Retriever(_query_db(tmp_path), StubEmbedder(), top_k=1)
     provider = _RecordingChatProvider()
@@ -303,3 +333,75 @@ async def test_chat_streaming_ungrounded_emits_empty_sources(tmp_path):
     data = json.loads(sources_events[0].removeprefix("data: ").strip())
     assert data["sources"] == []
     assert data["grounded"] is False
+
+
+class _FailingChatProvider:
+    def __init__(self, failures: int = 1, content: str = "recovered"):
+        self.failures = failures
+        self.calls = 0
+        self.content = content
+
+    async def complete(self, messages, model, temperature=0.7, json_mode=False, max_tokens=None):
+        self.calls += 1
+        if self.calls <= self.failures:
+            raise TimeoutError("local provider timeout")
+        return CompletionResult(content=self.content, model=model)
+
+    async def stream(self, messages, model, temperature=0.7, max_tokens=None):
+        self.calls += 1
+        if self.calls <= self.failures:
+            raise TimeoutError("local provider timeout")
+        yield self.content
+
+
+class _EmptyThenRecoveredProvider(_FailingChatProvider):
+    async def complete(self, messages, model, temperature=0.7, json_mode=False, max_tokens=None):
+        self.calls += 1
+        if self.calls == 1:
+            return CompletionResult(content="", model=model)
+        return CompletionResult(content=self.content, model=model)
+
+
+async def test_chat_non_streaming_provider_failure_returns_503(tmp_path):
+    retriever = Retriever(_query_db(tmp_path), StubEmbedder(), top_k=1)
+    with pytest.raises(HTTPException) as exc:
+        await handle_chat(
+            ChatRequest(messages=[{"role": "user", "content": "hi"}], stream=False),
+            _FailingChatProvider(failures=2),
+            ModelRouter(Settings()),
+            retriever,
+        )
+
+    assert exc.value.status_code == 503
+    assert "local chat provider unavailable" in exc.value.detail
+    assert "Traceback" not in exc.value.detail
+
+
+async def test_chat_streaming_provider_failure_emits_error_event(tmp_path):
+    retriever = Retriever(_query_db(tmp_path), StubEmbedder(), top_k=1)
+    response = await handle_chat(
+        ChatRequest(messages=[{"role": "user", "content": "hi"}], stream=True),
+        _FailingChatProvider(failures=2),
+        ModelRouter(Settings()),
+        retriever,
+    )
+
+    raw = [c.decode() if isinstance(c, bytes) else c async for c in response.body_iterator]
+
+    assert any('"error"' in event for event in raw)
+    assert raw[-1] == "data: [DONE]\n\n"
+
+
+async def test_chat_retries_empty_non_streaming_output_once(tmp_path):
+    retriever = Retriever(_query_db(tmp_path), StubEmbedder(), top_k=1)
+    provider = _EmptyThenRecoveredProvider()
+
+    result = await handle_chat(
+        ChatRequest(messages=[{"role": "user", "content": "hi"}], stream=False),
+        provider,
+        ModelRouter(Settings()),
+        retriever,
+    )
+
+    assert result.content == "recovered"
+    assert provider.calls == 2

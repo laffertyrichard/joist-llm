@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from joist_llm.endpoints import parse_json_response
 from joist_llm.prompts import render_prompt
 from joist_llm.providers.base import LLMProvider
-from joist_llm.rag.service import IndexUnavailableError, Retriever
+from joist_llm.rag.service import Retriever
 from joist_llm.routing import ModelRouter
 from joist_llm.schemas import ChatMessage, QueryRequest, QueryResponse
 
@@ -18,10 +18,7 @@ async def handle_query(
     model_router: ModelRouter,
     retriever: Retriever,
 ) -> QueryResponse:
-    try:
-        ctx = retriever.retrieve_context(request.question)
-    except IndexUnavailableError as e:
-        raise HTTPException(status_code=503, detail=f"RAG index unavailable: {e}")
+    ctx = retriever.retrieve_context(request.question)
 
     context_str = json.dumps(request.context) if request.context else "None provided"
     prompt = render_prompt(
