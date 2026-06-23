@@ -11,6 +11,7 @@ client), same fallback discipline (escalate / fall back to cloud only on real ne
 | # | Milestone | Replaces | Backend status | Cutover status |
 |---|-----------|----------|----------------|----------------|
 | **M1** | [Chat swap](./M1-chat-swap.md) | Sonnet (suite AI chat) | **Built + /query verified live** | Not started |
+| **M1A** | [Chat smoke handoff](./M1A-chat-smoke-handoff.md) | Operational gap between M1 backend and suite smoke | **Hardened; `/chat` + `/v1/messages` smoke pass** | Browser/UI suite smoke + fallback pending |
 | **M2** | [Document-parsing swap](./M2-document-parsing-swap.md) | Haiku (bid-field extraction) | **Built + benchmarked** | Wiring plan written, **execution on HOLD** |
 
 ## Why two milestones, not one
