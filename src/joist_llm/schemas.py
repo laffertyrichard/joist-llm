@@ -2,7 +2,18 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
+
+_PLACEHOLDER_MODELS = {"", "string"}
+
+
+def clean_model(value: str | None) -> str | None:
+    if value is None:
+        return None
+    stripped = value.strip()
+    if stripped.lower() in _PLACEHOLDER_MODELS:
+        raise ValueError("model must be omitted or set to a real model id")
+    return stripped
 
 
 class ChatMessage(BaseModel):
@@ -15,6 +26,11 @@ class ChatRequest(BaseModel):
     model: str | None = None
     temperature: float = 0.7
     stream: bool = False
+
+    @field_validator("model")
+    @classmethod
+    def validate_model(cls, value: str | None) -> str | None:
+        return clean_model(value)
 
 
 class CompletionResult(BaseModel):

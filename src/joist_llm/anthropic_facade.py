@@ -3,9 +3,9 @@ from __future__ import annotations
 from time import time_ns
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-from joist_llm.schemas import ChatMessage, CompletionResult
+from joist_llm.schemas import ChatMessage, CompletionResult, clean_model
 
 ContentBlock = dict[str, Any]
 AnthropicContent = str | list[ContentBlock]
@@ -24,6 +24,14 @@ class AnthropicMessagesRequest(BaseModel):
     temperature: float | None = None
     stream: bool = False
     tools: list[dict[str, Any]] | None = None
+
+    @field_validator("model")
+    @classmethod
+    def validate_model(cls, value: str) -> str:
+        cleaned = clean_model(value)
+        if cleaned is None:
+            raise ValueError("model must be set to a real model id")
+        return cleaned
 
 
 class AnthropicMessagesResponse(BaseModel):

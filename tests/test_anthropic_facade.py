@@ -25,6 +25,25 @@ def test_text_extraction_accepts_string_and_text_blocks():
     ]) == "hello\nworld"
 
 
+def test_anthropic_request_rejects_placeholder_model():
+    with pytest.raises(ValueError, match="real model id"):
+        AnthropicMessagesRequest(
+            model="string",
+            max_tokens=1024,
+            messages=[AnthropicMessage(role="user", content="Hi")],
+        )
+
+
+def test_anthropic_request_strips_model():
+    request = AnthropicMessagesRequest(
+        model="  local-chat  ",
+        max_tokens=1024,
+        messages=[AnthropicMessage(role="user", content="Hi")],
+    )
+
+    assert request.model == "local-chat"
+
+
 def test_anthropic_request_converts_messages_and_keeps_system_first():
     request = AnthropicMessagesRequest(
         model="local-chat",

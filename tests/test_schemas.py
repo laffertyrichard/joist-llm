@@ -1,5 +1,8 @@
+import pytest
+
 from joist_llm.schemas import (
     ChatMessage,
+    ChatRequest,
     CompletionResult,
     ParseRequest,
     ParseResponse,
@@ -15,10 +18,25 @@ def test_chat_message_creation():
 
 
 def test_chat_message_rejects_invalid_role():
-    import pytest
-
     with pytest.raises(ValueError):
         ChatMessage(role="invalid", content="hello")
+
+
+def test_chat_request_rejects_placeholder_model():
+    with pytest.raises(ValueError, match="real model id"):
+        ChatRequest(
+            messages=[ChatMessage(role="user", content="hello")],
+            model="string",
+        )
+
+
+def test_chat_request_strips_model_override():
+    req = ChatRequest(
+        messages=[ChatMessage(role="user", content="hello")],
+        model="  mlx-community/Qwen3.6-35B-A3B-4bit  ",
+    )
+
+    assert req.model == "mlx-community/Qwen3.6-35B-A3B-4bit"
 
 
 def test_completion_result_serialization():
