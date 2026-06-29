@@ -45,12 +45,15 @@ existing line_items is viable — no re-OCR needed.
 3. **Granularity: occurrence-level with provenance** (bid/vendor/project/date) so the
    materials DB carries the real cross-vendor price distribution, not deduped canon.
 
-## Still open
+## Trade scope (confirmed 2026-06-29)
 
-4. **Finish-material trade scope** — proposed IN: tile, flooring (material), countertops/
-   stone, plumbing fixtures, cabinets/wardrobes (material portion), appliances, lighting/
-   electrical fixtures, glass/mirror/shower enclosure, finish hardware. Proposed OUT:
-   framing, drywall, demo, rough plumbing/electrical, paint (labor-dominated), HVAC,
-   roofing/stucco. User to confirm/edit when we write the plan.
+4. **IN:** tile, flooring (material), countertops/stone, plumbing fixtures, cabinets/
+   wardrobes (material portion), appliances, lighting/electrical fixtures, glass/mirror/
+   shower enclosure, finish hardware.
+   **OUT:** framing, drywall, demo, rough plumbing/electrical, HVAC, roofing/stucco, and
+   **paint** (turnkey item — user excluded; no paint material).
+
+## Still open (detail, defer to plan)
+
 5. Handling of "MATERIAL PROVIDED BY <vendor>" annotation rows with no price (drop —
-   no usable cost) vs keep as a callout-without-price. Detail; defer.
+   no usable cost) vs keep as a callout-without-price.
