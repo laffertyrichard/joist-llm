@@ -64,6 +64,22 @@ class SessionStore:
         sessions = [AgentSession.model_validate_json(path.read_text()) for path in self.root.glob("*.json")]
         return sorted(sessions, key=lambda item: item.created_at, reverse=True)
 
+    def recover_interrupted(self) -> None:
+        """Fail closed after restart; V1 never resumes destructive execution implicitly."""
+        for session in self.list():
+            if session.state not in {"EXECUTING", "VERIFYING"}:
+                continue
+            session.state = "FAILED"
+            session.events.append(
+                AgentEvent(
+                    sequence=len(session.events) + 1,
+                    type="session_failed",
+                    summary="Execution was interrupted; no further actions were resumed",
+                    detail={"recovered_from": "process_restart"},
+                )
+            )
+            self.save(session)
+
 
 class ExactActionExecutor:
     """Only side-effecting boundary; every call receives one already-authorized action."""
@@ -133,6 +149,7 @@ class AgentRuntime:
         self.cache_root = Path(cache_root).expanduser().resolve()
         self.store = SessionStore(state_root)
         self.verifier = verifier or ProjectVerifier(self.cache_root)
+        self.store.recover_interrupted()
 
     def _emit(
         self,

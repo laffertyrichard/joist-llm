@@ -165,3 +165,23 @@ async def test_approved_partial_model_cache_removal_uses_cache_adapter(tmp_path)
     assert result.state == "COMPLETE"
     assert not (cache_root / "models--mlx-community--half-model").exists()
     assert result.report is not None and result.report.model_caches_removed == 1
+
+
+def test_new_runtime_marks_interrupted_execution_failed(tmp_path):
+    repo = _repo(tmp_path)
+    state_root = tmp_path / "state"
+    runtime = AgentRuntime(
+        cache_root=tmp_path / "hub", state_root=state_root, verifier=PassingVerifier()
+    )
+    session = runtime.start(repo, "Clean up", active_model_ids=set())
+    session.state = "EXECUTING"
+    runtime.store.save(session)
+
+    restarted = AgentRuntime(
+        cache_root=tmp_path / "hub", state_root=state_root, verifier=PassingVerifier()
+    )
+    recovered = restarted.get(session.id)
+
+    assert recovered.state == "FAILED"
+    assert recovered.events[-1].type == "session_failed"
+    assert "interrupted" in recovered.events[-1].summary.lower()
