@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     # tokens, which truncates structured /query JSON mid-string; set a real ceiling.
     max_output_tokens: int = 8192
 
+    # Local cleanup-agent state and the established Hugging Face/MLX cache root.
+    agent_state_path: str = "~/.local/state/joist/sessions"
+    hf_cache_path: str = "~/.cache/huggingface/hub"
+
     # Server
     host: str = "0.0.0.0"
     port: int = 8100

@@ -69,6 +69,24 @@ scripts/       DB/index build, MLX server lifecycle
 docs/          findings, milestones, benchmark write-ups
 ```
 
+## Cleanup agent workspace
+
+The first agentic vertical slice is available at `http://localhost:8100/workspace`.
+It inspects a Git repository and the configured Hugging Face/MLX cache, emits a
+structured cleanup plan, and stops for approval of the exact manifest digest before
+any removal. Approved actions are fingerprint-checked again, executed by exact path,
+and followed by repository/model verification.
+
+```bash
+uvicorn joist_llm.main:app --port 8100
+open http://localhost:8100/workspace
+```
+
+Runtime state is stored under `~/.local/state/joist/sessions` by default. Override the
+state/cache locations with `JOIST_LLM_AGENT_STATE_PATH` and
+`JOIST_LLM_HF_CACHE_PATH`. See `docs/agent-cleanup-mvp-design.md` for safety and module
+boundaries.
+
 ## Tests
 
 ```bash

@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from joist_llm.agent.models import CleanupAction, CleanupPlan
+
+
+class AuthorizationError(RuntimeError):
+    """A destructive action did not satisfy the approved exact manifest."""
+
+
+@dataclass(frozen=True)
+class ApprovalRecord:
+    plan_id: str
+    manifest_digest: str
+    action_signatures: dict[str, str]
+
+
+class ApprovalLedger:
+    """Binds one human approval to one immutable cleanup manifest."""
+
+    def __init__(self) -> None:
+        self._approvals: dict[str, ApprovalRecord] = {}
+        self._rejected: set[str] = set()
+
+    def approve(self, plan: CleanupPlan, *, plan_id: str, manifest_digest: str) -> None:
+        if plan.id != plan_id or plan.manifest_digest != manifest_digest:
+            raise AuthorizationError("approval does not match the displayed plan")
+        if plan.calculate_manifest_digest() != plan.manifest_digest:
+            raise AuthorizationError("cleanup plan was mutated before approval")
+        if plan.id in self._rejected:
+            raise AuthorizationError("rejected plan cannot be approved")
+        self._approvals[plan.id] = ApprovalRecord(
+            plan_id=plan.id,
+            manifest_digest=plan.manifest_digest,
+            action_signatures={a.action_id: a.authorization_signature() for a in plan.actions},
+        )
+
+    def reject(self, plan: CleanupPlan) -> None:
+        self._approvals.pop(plan.id, None)
+        self._rejected.add(plan.id)
+
+    def authorize(self, plan: CleanupPlan, action: CleanupAction) -> None:
+        record = self._approvals.get(plan.id)
+        if record is None:
+            raise AuthorizationError(f"plan {plan.id} is not approved")
+        if plan.calculate_manifest_digest() != record.manifest_digest:
+            raise AuthorizationError("approved plan manifest has changed")
+        expected = record.action_signatures.get(action.action_id)
+        if expected is None or expected != action.authorization_signature():
+            raise AuthorizationError(
+                f"action {action.action_id} is outside the approved plan manifest"
+            )

@@ -18,7 +18,11 @@ class OpenAIProvider:
     _client: AsyncOpenAI = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
-        kwargs: dict = {"api_key": self.api_key}
+        # OpenAI-compatible local servers do not authenticate. Newer SDK releases
+        # reject an empty key during client construction, so use a non-secret sentinel
+        # only when a caller explicitly supplied a compatible base URL.
+        api_key = self.api_key or ("not-needed" if self.base_url else "")
+        kwargs: dict = {"api_key": api_key}
         if self.base_url:
             kwargs["base_url"] = self.base_url
         self._client = AsyncOpenAI(**kwargs)

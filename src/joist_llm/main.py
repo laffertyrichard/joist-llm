@@ -4,10 +4,12 @@ from functools import lru_cache
 from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 
+from joist_llm.agent.runtime import AgentRuntime
 from joist_llm.anthropic_facade import AnthropicMessagesRequest, AnthropicMessagesResponse
 from joist_llm.config import Settings
+from joist_llm.endpoints.agent import router as agent_router
 from joist_llm.endpoints.chat import handle_chat
 from joist_llm.endpoints.anthropic_messages import handle_anthropic_messages
 from joist_llm.endpoints.parse import handle_parse
@@ -29,6 +31,7 @@ from joist_llm.schemas import (
 )
 
 app = FastAPI(title="Joist LLM Service", version="0.1.0")
+app.include_router(agent_router)
 
 
 @app.exception_handler(IndexUnavailableError)
@@ -52,6 +55,15 @@ def get_provider() -> LLMProvider:
 @lru_cache
 def get_router() -> ModelRouter:
     return ModelRouter(get_settings())
+
+
+@lru_cache
+def get_agent_runtime() -> AgentRuntime:
+    settings = get_settings()
+    return AgentRuntime(
+        cache_root=Path(settings.hf_cache_path).expanduser(),
+        state_root=Path(settings.agent_state_path).expanduser(),
+    )
 
 
 @lru_cache
@@ -87,6 +99,11 @@ async def anthropic_messages(request: AnthropicMessagesRequest) -> AnthropicMess
 @app.post("/transform", response_model=TransformResponse)
 async def transform(request: TransformRequest) -> TransformResponse:
     return await handle_transform(request, get_provider(), get_router())
+
+
+@app.get("/workspace", response_class=FileResponse)
+async def agent_workspace() -> FileResponse:
+    return FileResponse(Path(__file__).with_name("static") / "agent.html")
 
 
 @app.get("/health")
