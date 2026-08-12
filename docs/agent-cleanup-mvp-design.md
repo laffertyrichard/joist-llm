@@ -1,6 +1,7 @@
 # Joist Cleanup Agent MVP — Architecture
 
-**Status:** implementation design for the first agentic vertical slice  
+**Status:** implementation design for the first agentic vertical slice
+
 **Scope:** local repository + Hugging Face/MLX cache inspection, exact-plan approval,
 bounded execution, verification, and a conversation-first web surface.
 
