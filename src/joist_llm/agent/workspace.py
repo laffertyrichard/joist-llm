@@ -8,7 +8,17 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-SECRET_NAMES = {"credentials", "credentials.json", "secrets.json", ".netrc"}
+SECRET_NAMES = {
+    "credentials",
+    "credentials.json",
+    "secrets.json",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    "id_rsa",
+    "id_ed25519",
+    "auth.json",
+}
 SECRET_SUFFIXES = {".pem", ".key", ".p12", ".pfx"}
 GENERATED_SUFFIXES = {".log", ".tmp", ".bak", ".pyc"}
 GENERATED_DIRS = {"__pycache__", ".pytest_cache", ".ruff_cache", "build", "dist"}
@@ -43,7 +53,7 @@ class RepositoryCandidate(BaseModel):
 def _run_git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     try:
         result = subprocess.run(
-            ["git", *args], cwd=root, text=True, capture_output=True, timeout=30
+            ["git", *args], cwd=root, text=True, capture_output=True, timeout=30, check=False
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise WorkspaceError(f"git command failed: {exc}") from exc
@@ -54,8 +64,8 @@ def _run_git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
 
 def _secret_like(relative: Path) -> bool:
     return any(
-        part.startswith(".env")
-        or part.lower() in SECRET_NAMES
+        part.casefold().startswith(".env")
+        or part.casefold() in SECRET_NAMES
         or Path(part).suffix.lower() in SECRET_SUFFIXES
         for part in relative.parts
     )
@@ -126,14 +136,26 @@ class WorkspaceInspector:
             "--porcelain=v1",
             "--untracked-files=all",
         ).stdout
+        status_zero = _run_git(
+            self.root,
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+        ).stdout
         modified: list[str] = []
         untracked: list[str] = []
-        for line in status.splitlines():
-            if len(line) < 4:
+        entries = status_zero.split("\0")
+        index = 0
+        while index < len(entries):
+            entry = entries[index]
+            index += 1
+            if len(entry) < 4:
                 continue
-            code, relative = line[:2], line[3:]
-            if " -> " in relative:
-                relative = relative.split(" -> ", 1)[1]
+            code, relative = entry[:2], entry[3:]
+            if "R" in code or "C" in code:
+                # Porcelain -z stores the destination first and the source next.
+                index += 1
             if code == "??":
                 untracked.append(relative)
             else:

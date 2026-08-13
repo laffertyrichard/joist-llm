@@ -43,6 +43,7 @@ asyncio_mode = "auto"
 testpaths = ["tests"]
 markers = [
     "slow: model download / hardware-dependent integration tests",
+    "browser: browser-based interface regression tests",
 ]
 
 [tool.ruff]

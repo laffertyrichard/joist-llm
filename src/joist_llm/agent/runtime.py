@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
-from datetime import datetime, timezone
+import tempfile
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from joist_llm.agent.coding_commands import AuthorizedCommandExecutor
+from joist_llm.agent.coding_model import CodingAgent
+from joist_llm.agent.coding_runtime import CodingSession, CodingWorkflow
 from joist_llm.agent.model_cache import ModelCache, ModelCacheEntry
 from joist_llm.agent.models import (
     ActionResult,
@@ -42,39 +48,65 @@ class AgentSession(BaseModel):
 
 
 class SessionStore:
-    def __init__(self, root: str | Path) -> None:
+    """Atomic JSON checkpoint store shared by cleanup and coding session models."""
+
+    def __init__(self, root: str | Path, session_model: type[BaseModel] = AgentSession) -> None:
         self.root = Path(root).expanduser()
+        self.session_model = session_model
 
-    def save(self, session: AgentSession) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
-        target = self.root / f"{session.id}.json"
-        temporary = target.with_suffix(".tmp")
-        temporary.write_text(session.model_dump_json(indent=2))
-        os.replace(temporary, target)
+    @staticmethod
+    def _validate_session_id(session_id: str) -> str:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,127}", session_id):
+            raise KeyError("invalid agent session ID")
+        return session_id
 
-    def load(self, session_id: str) -> AgentSession:
+    def save(self, session: BaseModel) -> None:
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(self.root, 0o700)
+        session_id = self._validate_session_id(str(session.id))
+        target = self.root / f"{session_id}.json"
+        descriptor, temporary_name = tempfile.mkstemp(dir=self.root, prefix=".session-")
+        temporary = Path(temporary_name)
+        try:
+            with os.fdopen(descriptor, "w") as handle:
+                handle.write(session.model_dump_json(indent=2))
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, target)
+            os.chmod(target, 0o600)
+        finally:
+            if temporary.exists():
+                temporary.unlink()
+
+    def load(self, session_id: str):
+        session_id = self._validate_session_id(session_id)
         target = self.root / f"{session_id}.json"
         if not target.exists():
-            raise KeyError(f"unknown cleanup session: {session_id}")
-        return AgentSession.model_validate_json(target.read_text())
+            raise KeyError(f"unknown agent session: {session_id}")
+        return self.session_model.model_validate_json(target.read_text())
 
-    def list(self) -> list[AgentSession]:
+    def list(self) -> list:
         if not self.root.exists():
             return []
-        sessions = [AgentSession.model_validate_json(path.read_text()) for path in self.root.glob("*.json")]
+        sessions = [
+            self.session_model.model_validate_json(path.read_text())
+            for path in self.root.glob("*.json")
+        ]
         return sorted(sessions, key=lambda item: item.created_at, reverse=True)
 
-    def recover_interrupted(self) -> None:
-        """Fail closed after restart; V1 never resumes destructive execution implicitly."""
+    def recover_interrupted(self, states: set[str] | None = None) -> None:
+        """Fail closed after restart; mutation and verification never auto-resume."""
+        interrupted_states = states or {"EXECUTING", "VERIFYING"}
         for session in self.list():
-            if session.state not in {"EXECUTING", "VERIFYING"}:
+            if session.state not in interrupted_states:
                 continue
             session.state = "FAILED"
             session.events.append(
                 AgentEvent(
                     sequence=len(session.events) + 1,
                     type="session_failed",
-                    summary="Execution was interrupted; no further actions were resumed",
+                    summary="Execution was interrupted; no edits or actions were resumed",
                     detail={"recovered_from": "process_restart"},
                 )
             )
@@ -145,11 +177,36 @@ class AgentRuntime:
         cache_root: str | Path,
         state_root: str | Path,
         verifier: Verifier | None = None,
+        coding_agent: CodingAgent | None = None,
+        max_correction_cycles: int = 3,
+        coding_workspace_roots: set[str | Path] | None = None,
+        coding_command_executor_factory: (
+            Callable[[Path], AuthorizedCommandExecutor] | None
+        ) = None,
     ) -> None:
         self.cache_root = Path(cache_root).expanduser().resolve()
-        self.store = SessionStore(state_root)
+        state_path = Path(state_root).expanduser()
+        self.store = SessionStore(state_path)
         self.verifier = verifier or ProjectVerifier(self.cache_root)
+        self.coding_workspace_roots = (
+            None
+            if coding_workspace_roots is None
+            else {Path(root).expanduser().resolve() for root in coding_workspace_roots}
+        )
         self.store.recover_interrupted()
+        self.coding: CodingWorkflow | None = None
+        if coding_agent is not None:
+            coding_store = SessionStore(state_path / "coding", CodingSession)
+            coding_store.recover_interrupted(
+                {"EDITING", "RUNNING", "TESTING", "DIFF_REVIEW", "VERIFYING"}
+            )
+            self.coding = CodingWorkflow(
+                store=coding_store,
+                agent=coding_agent,
+                max_correction_cycles=max_correction_cycles,
+                command_executor_factory=coding_command_executor_factory,
+            )
+            self.coding.reconcile_failed_sessions()
 
     def _emit(
         self,
@@ -180,7 +237,7 @@ class AgentRuntime:
     ) -> AgentSession:
         session = AgentSession(
             id=f"session-{uuid4().hex}",
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
             request=request,
             workspace_root=str(Path(workspace_root).expanduser().resolve()),
             active_model_ids=tuple(sorted(active_model_ids)),
@@ -189,7 +246,12 @@ class AgentRuntime:
         self._emit(session, "session_started", "Cleanup session started")
 
         session.state = "INSPECTING"
-        self._emit(session, "checkpoint_started", "Inspecting repository and model cache", checkpoint="Inspect")
+        self._emit(
+            session,
+            "checkpoint_started",
+            "Inspecting repository and model cache",
+            checkpoint="Inspect",
+        )
         inspector = WorkspaceInspector(session.workspace_root)
         session.baseline = inspector.snapshot()
         model_cache = ModelCache(self.cache_root, active_model_ids=active_model_ids)
@@ -215,10 +277,17 @@ class AgentRuntime:
         self._emit(session, "checkpoint_completed", "Inspection complete", checkpoint="Inspect")
 
         session.state = "ANALYZING"
-        self._emit(session, "checkpoint_started", "Analyzing conservative cleanup candidates", checkpoint="Analyze")
+        self._emit(
+            session,
+            "checkpoint_started",
+            "Analyzing conservative cleanup candidates",
+            checkpoint="Analyze",
+        )
         repository_candidates = inspector.candidates(session.baseline)
         model_candidates = [
-            entry for entry in session.model_inventory if entry.classification == "REMOVE_CANDIDATE"
+            entry
+            for entry in session.model_inventory
+            if entry.classification == "REMOVE_CANDIDATE"
         ]
         self._emit(
             session,
@@ -232,13 +301,20 @@ class AgentRuntime:
         )
 
         session.state = "PLANNING"
-        self._emit(session, "checkpoint_started", "Building exact cleanup manifest", checkpoint="Build Plan")
+        self._emit(
+            session,
+            "checkpoint_started",
+            "Building exact cleanup manifest",
+            checkpoint="Build Plan",
+        )
         actions: list[CleanupAction] = []
         for candidate in repository_candidates:
             actions.append(
                 CleanupAction.create(
                     domain="repository",
-                    action_type="remove_directory" if candidate.kind == "directory" else "remove_file",
+                    action_type="remove_directory"
+                    if candidate.kind == "directory"
+                    else "remove_file",
                     target=candidate.path,
                     reason=candidate.reason,
                     evidence=candidate.evidence,
@@ -297,6 +373,43 @@ class AgentRuntime:
     def list(self) -> list[AgentSession]:
         return self.store.list()
 
+    async def start_coding(
+        self, workspace_root: str | Path, request: str, *, active_model_id: str
+    ) -> CodingSession:
+        if self.coding is None:
+            raise RuntimeError("coding agent is not configured")
+        workspace = Path(workspace_root).expanduser().resolve()
+        if self.coding_workspace_roots is not None and not any(
+            workspace == allowed or allowed in workspace.parents
+            for allowed in self.coding_workspace_roots
+        ):
+            raise PermissionError("coding workspace is outside configured allowed roots")
+        return await self.coding.start(workspace, request, active_model_id=active_model_id)
+
+    def get_coding(self, session_id: str) -> CodingSession:
+        if self.coding is None:
+            raise RuntimeError("coding agent is not configured")
+        return self.coding.get(session_id)
+
+    def list_coding(self) -> list[CodingSession]:
+        return self.coding.list() if self.coding is not None else []
+
+    def reject_coding(
+        self, session_id: str, *, plan_id: str, manifest_digest: str
+    ) -> CodingSession:
+        if self.coding is None:
+            raise RuntimeError("coding agent is not configured")
+        return self.coding.reject(session_id, plan_id=plan_id, manifest_digest=manifest_digest)
+
+    async def approve_coding_and_execute(
+        self, session_id: str, *, plan_id: str, manifest_digest: str
+    ) -> CodingSession:
+        if self.coding is None:
+            raise RuntimeError("coding agent is not configured")
+        return await self.coding.approve_and_execute(
+            session_id, plan_id=plan_id, manifest_digest=manifest_digest
+        )
+
     def reject(self, session_id: str, *, plan_id: str, manifest_digest: str) -> AgentSession:
         session = self.get(session_id)
         if session.state != "AWAITING_APPROVAL" or session.plan is None:
@@ -315,15 +428,23 @@ class AgentRuntime:
         manifest_digest: str,
     ) -> AgentSession:
         session = self.get(session_id)
-        if session.state != "AWAITING_APPROVAL" or session.plan is None or session.baseline is None:
+        if (
+            session.state != "AWAITING_APPROVAL"
+            or session.plan is None
+            or session.baseline is None
+        ):
             raise RuntimeError("session is not waiting for approval")
         ledger = ApprovalLedger()
         ledger.approve(session.plan, plan_id=plan_id, manifest_digest=manifest_digest)
-        self._emit(session, "plan_approved", "Exact cleanup manifest approved", checkpoint="Approval")
+        self._emit(
+            session, "plan_approved", "Exact cleanup manifest approved", checkpoint="Approval"
+        )
         self._emit(session, "checkpoint_completed", "Approval recorded", checkpoint="Approval")
 
         session.state = "EXECUTING"
-        self._emit(session, "execution_started", "Executing approved actions", checkpoint="Execute")
+        self._emit(
+            session, "execution_started", "Executing approved actions", checkpoint="Execute"
+        )
         cache = ModelCache(self.cache_root, active_model_ids=set(session.active_model_ids))
         executor = ExactActionExecutor(session.workspace_root, session.baseline, cache)
         execution_failed = False
@@ -332,7 +453,7 @@ class AgentRuntime:
             try:
                 ledger.authorize(session.plan, action)
                 recovered = executor.execute(action)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - exact action failure boundary
                 execution_failed = True
                 result = ActionResult(
                     action_id=action.action_id,
@@ -365,32 +486,56 @@ class AgentRuntime:
                 detail=result.model_dump(mode="json"),
             )
         if execution_failed:
-            self._emit(session, "checkpoint_failed", "Execution stopped after a failed action", checkpoint="Execute")
+            self._emit(
+                session,
+                "checkpoint_failed",
+                "Execution stopped after a failed action",
+                checkpoint="Execute",
+            )
         else:
-            self._emit(session, "checkpoint_completed", "Approved actions executed", checkpoint="Execute")
+            self._emit(
+                session, "checkpoint_completed", "Approved actions executed", checkpoint="Execute"
+            )
 
         session.state = "VERIFYING"
-        self._emit(session, "verification_started", "Running repository and model verification", checkpoint="Verify")
+        self._emit(
+            session,
+            "verification_started",
+            "Running repository and model verification",
+            checkpoint="Verify",
+        )
         session.verification = await self.verifier.verify(
             Path(session.workspace_root),
             removed_model_ids=tuple(removed_models),
             active_model_ids=set(session.active_model_ids),
         )
         if session.verification.passed and not execution_failed:
-            self._emit(session, "verification_completed", "Verification passed", checkpoint="Verify")
-            self._emit(session, "checkpoint_completed", "Verification complete", checkpoint="Verify")
+            self._emit(
+                session, "verification_completed", "Verification passed", checkpoint="Verify"
+            )
+            self._emit(
+                session, "checkpoint_completed", "Verification complete", checkpoint="Verify"
+            )
         else:
-            self._emit(session, "verification_completed", "Verification failed", checkpoint="Verify")
-            self._emit(session, "checkpoint_failed", "Verification did not pass", checkpoint="Verify")
+            self._emit(
+                session, "verification_completed", "Verification failed", checkpoint="Verify"
+            )
+            self._emit(
+                session, "checkpoint_failed", "Verification did not pass", checkpoint="Verify"
+            )
 
         session.report = self._build_report(session)
         if session.verification.passed and not execution_failed:
             session.state = "COMPLETE"
             self._emit(session, "session_completed", "Cleanup complete", checkpoint="Complete")
-            self._emit(session, "checkpoint_completed", "Completion report ready", checkpoint="Complete")
+            self._emit(
+                session, "checkpoint_completed", "Completion report ready", checkpoint="Complete"
+            )
         else:
             session.state = "FAILED"
-            self._emit(session, "session_failed", "Cleanup failed; review action and verification details")
+            self._emit(
+                session, "session_failed", "Cleanup failed; review action and verification details"
+            )
         return session
 
     @staticmethod
@@ -424,7 +569,9 @@ class AgentRuntime:
             if result.success and action_by_id[result.action_id].domain == "model_cache"
         }
         retained = tuple(
-            entry.model_id for entry in session.model_inventory if entry.model_id not in removed_ids
+            entry.model_id
+            for entry in session.model_inventory
+            if entry.model_id not in removed_ids
         )
         return CompletionReport(
             repository_files_removed=repository_files,

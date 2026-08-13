@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,10 +24,16 @@ class CommandRunner:
         *,
         cwd: str | Path,
         timeout: float = 300,
+        env: dict[str, str] | None = None,
+        inherit_env: bool = True,
     ) -> CommandResult:
+        process_env = os.environ.copy() if inherit_env else {}
+        if env:
+            process_env.update(env)
         process = await asyncio.create_subprocess_exec(
             *argv,
             cwd=str(cwd),
+            env=process_env,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
