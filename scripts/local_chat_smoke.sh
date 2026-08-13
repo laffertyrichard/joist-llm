@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+REPO_ROOT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 CHAT_MODEL=${JOIST_LLM_CHAT_MODEL:-mlx-community/Qwen3.6-35B-A3B-4bit}
 MLX_URL=${JOIST_LLM_MLX_BASE_URL:-http://127.0.0.1:7004/v1}
 API_URL=${JOIST_LLM_API_URL:-http://127.0.0.1:18090}
-RAG_DB=${JOIST_LLM_RAG_DB_PATH:-/Users/mccully/projects/joist-llm/training-data/_derived/construction.db}
+RAG_DB=${JOIST_LLM_RAG_DB_PATH:-$REPO_ROOT/training-data/_derived/construction.db}
 
 if [[ "${1:-}" == "--print-launch" ]]; then
   cat <<EOF
