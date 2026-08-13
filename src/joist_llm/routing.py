@@ -16,6 +16,7 @@ TASK_MODEL_MAP = {
     "query": "small",
     "chat": "small",
     "vision": "vision",
+    "coding": "coding",
 }
 
 
