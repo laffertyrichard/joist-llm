@@ -73,6 +73,23 @@ MLX is only ~1.6× faster than Ollama here (12 vs 8 tok/s) — the dense archite
 
 > **Gotcha:** Qwen3.x hybrid-thinking models stream reasoning in `delta.reasoning` and the answer in `delta.content`; the `/no_think` *string* is not honored by all builds (notably the 3.6 msq quant). Disable thinking via `chat_template_kwargs={"enable_thinking": false}`, not the system prompt — otherwise the model spends its whole token budget thinking and emits no content (silent 0-score). The MLX benchmark runners handle this automatically.
 
+### NVIDIA Nemotron 3.5 Lightning 30B-A3B (MLX) — Evaluated Specialist
+
+| Attribute | Value |
+|---|---|
+| **Preferred repo** | `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit` (~17.8 GB) |
+| **Runtime** | MLX (`mlx_lm.server`), not Ollama |
+| **Architecture** | 30B total / ~3B active; hybrid Mamba-2 + MoE + attention |
+| **Peak memory / speed** | ~17.9 GB; ~75 tok/s in project suites (102.5 tok/s short smoke) |
+| **Benchmarks** | Cleanup 0.635 · Codegen 0.837 (30/36) · Reasoning 0.600 no-think / **1.000 think-ON** |
+| **Role** | Async think-ON reasoning; promising structured extraction/tool-use candidate |
+
+The 4-bit build fits 64 GB comfortably and beat its tested third-party 6-bit conversion
+on codegen and reasoning while running faster. It does **not** replace
+Qwen3.6-35B-A3B for everyday no-think coding/cleanup. Thinking defaults on; pass
+`chat_template_kwargs={"enable_thinking": false}` except for deliberate reasoning runs.
+See `docs/findings.md` (August 12 Nemotron section) for bid-extraction and tool-call results.
+
 ## Concurrent Loading
 
 The system can run **one small + one large model** simultaneously in 64GB unified memory:

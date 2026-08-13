@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import signal
 import subprocess
 import sys
@@ -63,7 +62,7 @@ def wait_for_server(port: int, timeout_s: int = 180) -> bool:
     return False
 
 
-MLX_TOOL_PYTHON = Path("/Users/mccully/.local/share/uv/tools/mlx-lm/bin/python")
+MLX_TOOL_PYTHON = Path.home() / ".local/share/uv/tools/mlx-lm/bin/python"
 MLX_SERVER_WRAPPER = Path(__file__).parent / "_mlx_server_no_mpi.py"
 
 
@@ -242,13 +241,15 @@ def run_one_model(
                 }
                 for p in CLEANUP_PROMPTS
             ]
-        log(f"  server up")
+        log("  server up")
 
         ml = model.lower()
-        # Hybrid-thinking models (Qwen3.x, Gemma 4) default to emitting a reasoning
-        # block that burns the max_tokens budget before any JSON. Disable thinking
-        # for the cleanup suite — it is structured output, not a reasoning task.
-        uses_think = any(k in ml for k in ("qwen3", "qwen-3", "gemma-4", "gemma4"))
+        # Hybrid-thinking models default to emitting a reasoning block that burns
+        # the max_tokens budget before any JSON. Disable thinking for this structured
+        # output suite. Nemotron 3.5 uses the same enable_thinking chat-template flag.
+        uses_think = any(
+            k in ml for k in ("qwen3", "qwen-3", "gemma-4", "gemma4", "nemotron-3.5")
+        )
         system = QWEN3_SYSTEM if uses_think else None
 
         if warmup:

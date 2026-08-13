@@ -38,8 +38,8 @@ from pathlib import Path
 import requests
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-from benchmarks.run_benchmarks import PROMPTS_DIR, RESULTS_DIR, load_prompt  # noqa: E402
 from benchmarks.codegen_tasks import CODE_PROMPTS, TASKS, score_codegen  # noqa: E402
+from benchmarks.run_benchmarks import RESULTS_DIR, load_prompt  # noqa: E402
 
 # No-think primary leaderboard. Anchor first (current champion), then the
 # baseline-to-beat, then the challengers the proxy data flagged.
@@ -58,7 +58,7 @@ CODEGEN_SYSTEM = (
     "directly executable as written."
 )
 
-MLX_TOOL_PYTHON = Path("/Users/mccully/.local/share/uv/tools/mlx-lm/bin/python")
+MLX_TOOL_PYTHON = Path.home() / ".local/share/uv/tools/mlx-lm/bin/python"
 MLX_SERVER_WRAPPER = Path(__file__).parent / "_mlx_server_no_mpi.py"
 
 
@@ -181,11 +181,16 @@ def run_prompt_streaming(
 
 
 def _thinking_disabled(model: str, force_think: bool) -> bool:
-    """True => send enable_thinking=False. gemma-4 is ALWAYS disabled."""
+    """True => send enable_thinking=False. Gemma-4 is always disabled."""
     ml = model.lower()
     is_gemma = "gemma-4" in ml or "gemma4" in ml
-    hybrid = is_gemma or "qwen3" in ml or "qwen-3" in ml
-    if not hybrid:
+    is_hybrid = (
+        is_gemma
+        or "qwen3" in ml
+        or "qwen-3" in ml
+        or "nemotron-3.5" in ml
+    )
+    if not is_hybrid:
         return False  # Kimi-Linear / Qwen2.5-Coder / Llama: not thinking models
     return is_gemma or not force_think
 

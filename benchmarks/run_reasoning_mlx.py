@@ -69,7 +69,7 @@ def wait_for_server(port: int, timeout_s: int = 300) -> bool:
     return False
 
 
-MLX_TOOL_PYTHON = Path("/Users/mccully/.local/share/uv/tools/mlx-lm/bin/python")
+MLX_TOOL_PYTHON = Path.home() / ".local/share/uv/tools/mlx-lm/bin/python"
 MLX_SERVER_WRAPPER = Path(__file__).parent / "_mlx_server_no_mpi.py"
 
 
@@ -245,7 +245,9 @@ def run_one_model(
         log("  server up")
 
         ml = model.lower()
-        _hybrid = any(k in ml for k in ("qwen3", "qwen-3", "gemma-4", "gemma4"))
+        _hybrid = any(
+            k in ml for k in ("qwen3", "qwen-3", "gemma-4", "gemma4", "nemotron-3.5")
+        )
         uses_think = _hybrid and not force_think
         system = REASONING_SYSTEM if force_think else _pick_system_prompt(model)
 

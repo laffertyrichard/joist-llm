@@ -2,7 +2,7 @@
 
 What's cached locally and how to run it through the terminal. All models live in
 `~/.cache/huggingface/hub/` and run via the **uv-tool** `mlx_lm` (not anaconda's python).
-Last verified 2026-07-16.
+Last verified 2026-08-12.
 
 ## Stand-up: three ways
 
@@ -22,7 +22,7 @@ mlx_lm.chat --model <repo-id>          # note: no thinking toggle — see gotcha
 crashes the stock `mlx_lm.server` at startup, so use the repo's no-MPI wrapper:
 ```bash
 cd ~/projects/joist-llm && \
-/Users/mccully/.local/share/uv/tools/mlx-lm/bin/python \
+"$HOME/.local/share/uv/tools/mlx-lm/bin/python" \
   benchmarks/_mlx_server_no_mpi.py --model <repo-id> --port 8082
 ```
 Then query it:
@@ -36,17 +36,20 @@ curl -s http://localhost:8082/v1/chat/completions -H "Content-Type: application/
 ```
 
 ### Two gotchas that bite every time
-- **Thinking mode is default-ON** for Qwen3.x and Gemma-4. It emits `<think>` / `<|channel>thought`
+- **Thinking mode is default-ON** for Qwen3.x, Gemma-4, and Nemotron 3.5. It emits `<think>` / `<|channel>thought`
   blocks that eat your whole `max_tokens` before answering. Disable with
   `enable_thinking:false` at the **chat-template** layer (`--chat-template-config` or
   `chat_template_kwargs`), NOT `generate()`. The `/no_think` string is ignored by some quants.
   (Leave it ON for the R1/QwQ reasoning models — that's the point of them.)
-- **Use the uv-tool python for the server** (`/Users/mccully/.local/share/uv/tools/mlx-lm/bin/python`).
+- **Use the uv-tool python for the server** (`$HOME/.local/share/uv/tools/mlx-lm/bin/python`).
   Anaconda's `python3` has a broken `mlx` and MPICH that SIGABRTs the server.
 
 ### Speed expectation
-Base M4 Mini ≈ 120 GB/s bandwidth. Dense 27–32B ≈ 8–14 tok/s; A3B/A4B MoE ≈ 15–25 tok/s;
-70B ≈ 4–8 tok/s. (Published tok/s figures are usually M4 **Max**, ~4× faster — discount them.)
+Base M4 Mini ≈ 120 GB/s bandwidth. Dense 27–32B ≈ 8–14 tok/s; older A3B/A4B MoEs
+≈ 15–70 tok/s depending on architecture; 70B ≈ 4–8 tok/s. Nemotron 3.5's hybrid
+Mamba/MoE architecture measured ~75 tok/s in the project suites (4-bit), so do not apply
+the older 15–25 tok/s estimate to it. Published figures are usually M4 **Max**, ~4×
+faster — discount unverified numbers.
 
 ## Inventory & best use
 
@@ -67,7 +70,9 @@ Base M4 Mini ≈ 120 GB/s bandwidth. Dense 27–32B ≈ 8–14 tok/s; A3B/A4B Mo
 ### Reasoning (thinking-on, async/offline)
 | Model | Size | Best use |
 |---|---|---|
-| `mlx-community/Qwen3.6-35B-A3B-4bit` | 19 GB | Newest MoE reasoner — best reasoning-per-speed (3B active). |
+| `mlx-community/Qwen3.6-35B-A3B-4bit` | 19 GB | Everyday MoE all-rounder; stronger no-think coding/cleanup than Nemotron. |
+| **`mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit`** | 17.8 GB | Hybrid Mamba/MoE; 1.0 on the 5-task think-ON suite, ~75 tok/s no-think. Promising tool calls; not the coding leader. |
+| `Vontra/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-MLX-6bit` | 25.7 GB | Third-party 6-bit conversion; slower, with no compelling gain in this single pass. |
 | `mlx-community/QwQ-32B-4bit` | 17 GB | Dedicated reasoning model, chain-of-thought. |
 | `mlx-community/DeepSeek-R1-Distill-Qwen-32B-4bit` | 17 GB | R1-distilled reasoning; math/logic. |
 | `mlx-community/DeepSeek-R1-Distill-Llama-70B-4bit` | 37 GB | Heaviest reasoner; highest ceiling but ~4–8 tok/s. Async only. |
@@ -98,7 +103,7 @@ Base M4 Mini ≈ 120 GB/s bandwidth. Dense 27–32B ≈ 8–14 tok/s; A3B/A4B Mo
 - **Uncensored chat, right now** → `Huihui-Qwen3.6-27B-abliterated-4.5bit-msq` (server on 8082).
 - **Fast general** → `Qwen3-30B-A3B-Instruct-2507-4bit`.
 - **Code cleanup** → `Qwen3-Coder-30B-A3B-Instruct-4bit`.
-- **Hard reasoning, don't care about speed** → `Qwen3.6-35B-A3B-4bit` or `DeepSeek-R1-Distill-Llama-70B-4bit`.
+- **Hard reasoning, thinking enabled** → `NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit` (fastest measured 1.0 row); keep guards/timeouts.
 - **Uncensored + vision** → `divinetribe/gemma-4-31b-it-abliterated-4bit-mlx`.
 
 ## Scan notes

@@ -405,6 +405,60 @@ Wall-clock is **dead-linear in the cap** (≈2× per doubling); the four healthy
 
 **Verdict — this is the new everyday local pick.** It's within 0.03 of the dense 27B on the two suites the dense leads, *wins* cleanup outright, keeps the constraint-satisfaction reasoning, and runs **~5× faster (~57–67 vs ~12–13 tok/s)** at a similar footprint (~19 GB). The MoE-vs-dense trade we measured on *older* A3B models (Qwen3-Coder-30B: −0.09 codegen, −0.09 cleanup vs dense) **does not reproduce here** — Qwen3.6-35B-A3B closed that gap. Reserve the dense 27B only for the last ~0.03 of codegen accuracy or the cleaner `regex_inversion` solve; reach for abliterated only for uncensored output or when you need **both** chained arithmetic *and* constraint satisfaction in one thinking pass (its think-ON clears both; the MoE's think-ON gets arithmetic but runs away on `regex_inversion` — see below). For chained arithmetic alone the MoE's own think-ON now suffices (`bid_arithmetic` 0→1.0). Caveats unchanged: all no-think, pass@1, and these suites don't touch the multi-file/agentic/SWE-bench axis the MoE is often recommended *for* — that claim remains untested here.
 
+### August 12: Nemotron 3.5 Lightning 30B-A3B — fast, promising tools/reasoning, but not the Qwen coding replacement (2026-08-12)
+
+Pulled and tested the brand-new MLX conversions of NVIDIA Nemotron 3.5 Lightning
+(30B total / 3B active, hybrid Mamba-2 + MoE + attention) on this 64 GB base-M4 Mini:
+
+- `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit` — 17.8 GB weights,
+  **17.9 GB peak**, 102.5 tok/s on the short smoke prompt.
+- `Vontra/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-MLX-6bit` — 25.7 GB weights,
+  **25.8 GB peak**, 78.6 tok/s on the same smoke prompt.
+
+Both load successfully with the installed `mlx-lm 0.31.3`. They fit comfortably as a
+single warm model, but the 6-bit build is a third-party conversion rather than an
+`mlx-community` checkpoint.
+
+| Suite | 4-bit | 6-bit | Existing Qwen3.6-35B-A3B 4-bit |
+|---|---:|---:|---:|
+| Cleanup, no-think | 0.635 (4/7), 74.6 tok/s | 0.665 (4/7), 57.2 tok/s | **0.965**, ~57 tok/s |
+| Codegen, no-think | **0.837 (30/36)**, 77.6 tok/s | 0.787 (28/36), 59.6 tok/s | **0.943 (34/36)**, ~67 tok/s |
+| Reasoning, no-think | **0.600 (2/5)**, 7.1 s | 0.214 (1/5), 8.1 s | **0.764 (3/5)**, 6.5 s |
+| Reasoning, think-ON | **1.000 (5/5)**, 247.7 s | 0.786 (4/5), 307.8 s | 0.786 in the parity run; regex runaway |
+
+The precision ladder did **not** improve quality in this pass: 6-bit was marginally
+better only on cleanup and regressed codegen and reasoning. These are single-sample,
+small local suites, so do not infer that quantization itself caused the delta. The
+practical conclusion is simply that the faster/smaller 4-bit checkpoint is the one worth
+keeping and evaluating further.
+
+**Joist bid extraction (15 olmOCR documents, no-think):** the 4-bit model produced valid
+gated output on 14/15 documents and passed all critical truth checks on **11/15** without
+the vendor-attribution prompt fix, rising to **12/15** with it. Wall time was 181–185 s.
+The established Qwen3-30B-A3B extraction model scored 13/15 in 181 s on the comparable
+no-fix run; Qwen3-32B scored 14/15 but took 845 s. Nemotron is therefore competitive on
+latency and structured extraction, but not the accuracy leader.
+
+**Direct OpenAI-compatible tool-call probe (4-bit, no-think, temperature 0):** across
+three repetitions each, it emitted one valid `write` call for a tiny file (3/3), one
+valid `write` call carrying the complete 80-function payload (3/3; it normalized away
+only the final newline), and one schema-complete `bash` call including `description`
+(3/3). This is encouraging, especially relative to earlier Qwen prose drift, but it is a
+direct API probe—not the full OpenCode injected-context/whole-agent reliability test—so
+it does not justify unattended-agent promotion yet.
+
+**Verdict:** Nemotron 3.5 is real, mature enough to run on MLX, and unusually strong with
+thinking enabled. It is **not** the new local coding/cleanup champion: Qwen3.6-35B-A3B
+wins both no-think suites decisively. Keep the 4-bit Nemotron as a promising specialist
+for think-ON reasoning, structured extraction, and a full OpenCode tool-use follow-up;
+skip the 6-bit build unless a larger evaluation later reveals a precision-sensitive win.
+
+Result artifacts (local/ignored): `cleanup-suite-mlx-20260812-084048.json`,
+`codegen-suite-mlx-20260812-084122.json`, `reasoning-suite-mlx-20260812-084142.json`,
+`reasoning-suite-mlx-20260812-084601.json`, and the corresponding 6-bit files ending
+`085940`, `090012`, `090037`, and `090556`; bid directories start with
+`bid-nemotron35-4bit-olmocr-20260812`.
+
 ### 70B (original)
 
 llama3.3:70b: OOM crash — 42GB model exceeds available memory when KV cache is allocated. Cannot run on this hardware. (Note: superseded for the MLX runtime — DeepSeek-R1-Distill-Llama-70B-4bit does load and run via `mlx_lm.server`; see Reasoning-Suite Benchmark above.)
